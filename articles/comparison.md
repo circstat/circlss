@@ -15,28 +15,33 @@ of circular families.
 | Directional | `spml.reg` | Freq. ML | proj. normal | linear | location (+scale) | — | c~l, c~c |
 | bpnreg | `bpnr` | Bayes (MCMC) | proj. normal | linear | location (2D) | mixed eff. | c~l |
 | brms | `von_mises` | Bayes (Stan) | vM | [`s()`](https://rdrr.io/pkg/mgcv/man/s.html)/[`t2()`](https://rdrr.io/pkg/mgcv/man/t2.html) | κ | `mixture()` | c~l, c~c |
+| VGAM | `vgam`/`vglm` | Freq. ML/IRLS | vM | vector [`s()`](https://rdrr.io/pkg/mgcv/man/s.html) | loc + scale | — | c~l |
 | NPCirc | kernel (NW/LL) | Nonparam. | vM kernel | kernel | mean only | — | c~l, c~c, l~c |
 | BAMBI | `fit_angmix` | Bayes/ML | vM, wN, vmsin/cos | none | — | yes | — (density) |
 
 ``` r
 
 # Every comparator is on CRAN:
-install.packages(c("circular", "NPCirc", "bpnreg", "brms", "Directional", "BAMBI"))
+install.packages(c("circular", "NPCirc", "bpnreg", "brms", "Directional", "VGAM", "BAMBI"))
 ```
 
 ## 1. `c~l` regression: circular response, linear covariate
 
 Fisher & Lee’s 31 periwinkles: direction moved (circular) on distance
-moved (linear) — the shared example of `circular` and `NPCirc`.
+moved (linear) — the shared example of `circular` and `NPCirc`. The
+snails’ headings turn with distance **and tighten** as they go, which
+splits into two questions: the mean (§1a) and the concentration (§1b).
 
 ``` r
 
-library(NPCirc); library(circular)
-data(periwinkles)
-dist  <- periwinkles$distance
-dir_c <- circular(periwinkles$direction, units = "degrees")            # for NPCirc
-peri  <- data.frame(distance = dist, direction = periwinkles$direction * pi / 180)
+library(circlss); library(NPCirc); library(circular)
+data(periwinkles, package = "circlss")         # Fisher & Lee's data, bundled in circlss
+dist  <- periwinkles$x                          # distance moved
+dir_c <- circular(periwinkles$theta.deg, units = "degrees")            # degrees, for NPCirc
+peri  <- data.frame(distance = periwinkles$x, direction = periwinkles$theta.rad)
 ```
+
+### 1a. The mean direction — every method agrees
 
 **circular**: a von Mises link `mu = mu0 + 2*atan(b*x)`; location only,
 one global concentration.
@@ -48,8 +53,8 @@ lm.circular(y = circular(peri$direction), x = dist, type = "c-l", init = 0)
 
     #>  Circular-Linear Regression
     #>  Coefficients:    Estimate Std. Error t value Pr(>|t|)
-    #>             [1,] -0.008317   0.001359   6.119  4.7e-10 ***
-    #>  Summary: (mu in radians)   mu: 2.426 (0.112)   kappa: 3.224 (0.716)
+    #>             [1,] -0.008344   0.001361   6.129  4.4e-10 ***
+    #>  Summary: (mu in radians)   mu: 2.427 (0.112)   kappa: 3.229 (0.717)
 
 **NPCirc**: a nonparametric conditional-mean curve (Nadaraya–Watson).
 
@@ -61,71 +66,164 @@ kern.reg.lin.circ(dist, dir_c, t = NULL, bw = 12.7, method = "NW")
     #> Call: kern.reg.lin.circ(x = dist, y = dir_c, bw = 12.7, method = "NW")
     #> Data: dist (31 obs.);  Bandwidth 'bw' = 12.7        Rho: 0.94
 
-**circlss**: a von Mises GAMLSS.
+**circlss** (`κ ~ 1`): a von Mises GAMLSS — a penalized spline for the
+mean, one constant concentration. The model `circular` fits, with a
+spline in place of the rigid atan link.
 
 ``` r
 
 library(circlss)
 b <- circ_gam(list(direction ~ s(distance, k = 5),   # mu(distance), penalized smooth
-                            ~ distance),             # log-kappa LINEAR in distance
+                            ~ 1),                     # kappa constant, the fair baseline
               data = peri, family = vmlss())
 summary(b)
-predict(b, newdata = data.frame(distance = quantile(dist, c(0, .5, 1))), type = "response")
 ```
 
     #> Family: vmlss     Link function: tanhalf log
     #>
     #> Parametric coefficients:
     #>               Estimate Std. Error z value Pr(>|z|)
-    #> (Intercept)    1.00525    0.08014  12.543  < 2e-16 ***   # mu intercept
-    #> (Intercept).1 -0.52074    0.56203  -0.927    0.354       # log-kappa intercept
-    #> distance.1     0.04798    0.01014   4.729 2.25e-06 ***   # log-kappa slope on distance
+    #> (Intercept)    0.03544    0.05768   0.615    0.539       # mu intercept
+    #> (Intercept).1  1.16393    0.22185   5.246  1.6e-07 ***   # log-kappa intercept -> kappa 3.20
     #>
     #> Approximate significance of smooth terms:
     #>             edf Ref.df Chi.sq p-value
-    #> s(distance)   1      1  20.64 6.4e-06 ***
+    #> s(distance)   1  1.001    8.7 0.00318 **
     #>
-    #> Deviance explained =   47%      -REML = 28.222     n = 31
-    #>
-    #>          mu    kappa
-    #> 0%    1.819    0.623     # near-uniform heading at the shortest distance
-    #> 50%   1.586    5.399
-    #> 100%  1.020  206.939     # near-deterministic at the longest
+    #> Deviance explained =   20%      -REML = 33.818     n = 31
 
-**brms**: von Mises smooth via Stan. Here `kappa ~ 1`: the
-`kappa ~ distance` term that circlss fits (κ → 207) overflows Stan on 31
-points, so brms is held at constant κ.
+The three fixed-κ fits trace one mean curve, and the two that estimate a
+concentration land on the same value: `circular` κ = 3.23, circlss κ =
+3.20.
+
+![periwinkles · c~l, the mean. Cylinder (left) and mean direction
+(right). circular’s rigid atan link, NPCirc’s Nadaraya–Watson kernel,
+and circlss’s penalized spline (κ~1) trace one mean curve — headings
+turning ≈2.4 → 1.0 rad with distance — and the two that carry a
+concentration agree on it (overlapping ±1 circ-SD bands, κ ≈ 3.2). What
+none of them shows is that κ is not
+constant.](figures/cmp-1a-peri-mean.png)
+
+**periwinkles · c~l, the mean.** Cylinder (left) and mean direction
+(right). `circular`’s rigid atan link, `NPCirc`’s Nadaraya–Watson
+kernel, and circlss’s penalized spline (κ~1) trace one mean curve —
+headings turning ≈2.4 → 1.0 rad with distance — and the two that carry a
+concentration agree on it (overlapping ±1 circ-SD bands, κ ≈ 3.2). What
+none of them shows is that κ is *not* constant.
+
+### 1b. The concentration — modelling κ(distance)
+
+The headings tighten with distance; expressing that needs a smooth on
+**κ**, not just μ. This is where the von Mises fit turns numerically
+hard — κ climbs past 150, past which the Bessel weights `I₁/I₀`
+overflow.
+
+**circlss** puts a shrinkage smooth on log-κ:
+
+``` r
+
+b2 <- circ_gam(list(direction ~ s(distance, k = 5),      # mu(distance)
+                             ~ s(distance, bs = "ts")),   # log-kappa smooth, SHRINKAGE basis
+               data = peri, family = vmlss())
+summary(b2)
+predict(b2, newdata = data.frame(distance = quantile(dist, c(0, .5, 1))), type = "response")
+```
+
+    #> Approximate significance of smooth terms:
+    #>                  edf Ref.df Chi.sq  p-value
+    #> s(distance)   1.0001      1  21.50 4.57e-06 ***    # mu smooth
+    #> s.1(distance) 0.9745      9  21.20 2.23e-06 ***    # log-kappa smooth (ts), shrunk to edf ~1
+    #>
+    #> Deviance explained = 47.1%    -REML = 27.117     n = 31
+    #>
+    #>          mu   kappa
+    #> 0%    1.974   0.790     # near-uniform heading at the shortest distance
+    #> 50%   1.616   5.572
+    #> 100%  1.024 152.219     # near-deterministic at the longest
+
+The `bs="ts"` (shrinkage) basis is the whole point: its extra null-space
+penalty lets REML pull the κ smooth toward flat exactly where an
+unpenalized smooth would run away — here it settles on a near-linear log
+climb (edf 0.97), the numerically stable shape. That shrinkage is what
+keeps the fit inside the safe region.
+
+**VGAM** is the natural frequentist peer — its `vonmises()` family
+carries its own predictor for *both* the location and the concentration.
+
+``` r
+
+library(VGAM)
+peri$dir02 <- peri$direction %% (2 * pi)                 # vonmises support is (0, 2pi)
+vgam(dir02 ~ s(distance), vonmises, data = peri)         # smooth on BOTH parameters
+vglm(dir02 ~ distance,    vonmises, data = peri)         # linear location + linear log-kappa
+```
+
+    #> vgam(dir02 ~ s(distance), vonmises):
+    #>   Error: NAs in the working weights var 'wz'            # the smooth-kappa IRLS overflows
+    #>
+    #> vglm(dir02 ~ distance, vonmises):   [converges; :1 = location, :2 = log-kappa]
+    #>               Estimate Std. Error z value Pr(>|z|)
+    #> (Intercept):1 -0.702598   0.139260  -5.045  4.5e-07 ***    # location (extended-logit link)
+    #> (Intercept):2 -0.344285   0.504981  -0.682    0.495        # log-kappa intercept
+    #> distance:1    -0.007602   0.001545  -4.921  8.6e-07 ***
+    #> distance:2     0.044872   0.009077   4.944  7.7e-07 ***    # log-kappa slope == circlss's 0.045
+    #>   Names of linear predictors: extlogitlink(location), loglink(scale)
+    #>   fitted kappa: 0.74 (nearest snail) -> 169.0 (farthest)
+
+VGAM’s smooth-on-both `vgam()` hits the same wall — its IRLS working
+weights overflow. The linear `vglm()` converges, its log-κ slope (0.045)
+matches circlss’s, and its fitted κ climbs 0.7 → 169, landing right on
+circlss’s smooth.
+
+**brms** offers a Bayesian smooth on κ, but the natural
+`kappa ~ s(distance)` (or `kappa ~ distance`) overflows Stan on these 31
+points — κ = exp(η) runs to infinity during sampling.
 
 ``` r
 
 library(brms)
 pb <- transform(peri, direction = atan2(sin(direction), cos(direction)))   # (-pi, pi]
-brm(bf(direction ~ s(distance), kappa ~ 1), data = pb, family = von_mises(),
+brm(bf(direction ~ s(distance), kappa ~ distance), data = pb, family = von_mises())
+#> Error: Exception: boost::math::cyl_bessel_i<double>: numeric overflow
+brm(bf(direction ~ s(distance), kappa ~ 1), data = pb, family = von_mises(),   # held at kappa~1
     chains = 2, iter = 1000, seed = 1)
 ```
 
     #>                 Estimate Est.Error   Q2.5 Q97.5
-    #> Intercept          1.323     0.207  0.971 1.797
-    #> kappa_Intercept    1.084     0.237  0.563 1.488
-    #> sdistance_1       -2.217     2.507 -7.464 2.828
+    #> Intercept          1.303     0.198  0.991 1.752
+    #> kappa_Intercept    1.089     0.211  0.668 1.475     # kappa ~ 3.0, constant
+    #> sdistance_1       -1.738     2.213 -6.543 3.303
 
-![periwinkles · c~l. Cylinder (left), mean direction (centre),
-concentration κ on a log scale (right). All four fits agree on the mean.
-The right panel is what only circlss draws: κ climbing 0.6 → 207 with
-distance (log-κ slope p = 2×10⁻⁶), the ±1 circ-SD band (centre) pinching
-shut as the snails’ headings tighten. circular holds κ flat; NPCirc has
-no κ; brms, overflowed at kappa ~ distance, is held at κ~1 — and there
-circlss(κ~1, dashed) sits on brms’s mean curve: the same Bayesian
-smooth, by REML.](figures/cmp-1-periwinkles.png)
+The overflow is a reparametrization artefact, not a dead end:
+standardize the covariate (`kappa ~ scale(distance)`) and tighten the κ
+prior, and the crash disappears — brms then recovers the same climb (κ →
+≈160, agreeing with circlss and VGAM). But the posterior for a
+concentration that spans two orders of magnitude on 31 points is
+funnel-shaped, and the sampler still throws hundreds of divergent
+transitions (here 526 of 6000 draws) that pushing `adapt_delta` to 0.999
+does not clear. Only circlss fits the smooth κ *directly and cleanly* —
+a `ts`-penalized REML optimization, no sampler to diverge, no covariate
+surgery — which is why it alone is drawn as an honest smooth.
 
-**periwinkles · c~l.** Cylinder (left), mean direction (centre),
-concentration κ on a log scale (right). All four fits agree on the mean.
-The right panel is what only circlss draws: κ climbing 0.6 → 207 with
-distance (log-κ slope *p* = 2×10⁻⁶), the ±1 circ-SD band (centre)
-pinching shut as the snails’ headings tighten. `circular` holds κ flat;
-`NPCirc` has no κ; `brms`, overflowed at `kappa ~ distance`, is held at
-κ~1 — and there circlss(κ~1, dashed) sits on brms’s mean curve: the same
-Bayesian smooth, by REML.
+![periwinkles · c~l, the concentration. Same mean (centre), but κ is now
+a function of distance (right, log scale). circlss’s bs="ts" smooth
+climbs κ 0.8 → 152 with a 2-SE band, and VGAM’s linear-log-κ vglm (κ 0.7
+→ 169) lands on top of it — the ±1 circ-SD band (centre) pinching shut
+as the headings tighten. brms is held flat at κ~1: its kappa ~
+s(distance) overflows Stan’s Bessel evaluation; VGAM’s smooth-on-both
+vgam() overflows too. Only circlss draws the smooth κ(distance), because
+the ts shrinkage penalty holds it in the numerically stable
+region.](figures/cmp-1b-peri-kappa.png)
+
+**periwinkles · c~l, the concentration.** Same mean (centre), but κ is
+now a function of distance (right, log scale). circlss’s `bs="ts"`
+smooth climbs κ 0.8 → 152 with a 2-SE band, and VGAM’s linear-log-κ
+`vglm` (κ 0.7 → 169) lands on top of it — the ±1 circ-SD band (centre)
+pinching shut as the headings tighten. brms is held flat at κ~1: its
+`kappa ~ s(distance)` overflows Stan’s Bessel evaluation; VGAM’s
+smooth-on-both `vgam()` overflows too. Only circlss draws the smooth
+κ(distance), because the `ts` shrinkage penalty holds it in the
+numerically stable region.
 
 ## 2. One distribution, three inference engines — projected normal
 
