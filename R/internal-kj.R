@@ -206,9 +206,12 @@
 
 ## Per-observation saturated log-density (max over theta) for the deviance.
 ## The density profile in d = theta - mu depends only on (gamma, u1, u2) -- mu
-## is a pure shift -- so the max is grouped by the shape triple.
+## is a pure shift -- so the max is grouped by the shape triple, found on a
+## 1024-pt [0, 2pi) grid + parabolic-vertex refinement (.circ_peak_refine,
+## defined in internal-jp.R), bit-parity with pycircstat2's _peak_loglik.
 .kj_lsat <- function(mu, gamma, u1, u2) {
-  grid <- seq(-pi, pi, length.out = 721L)
+  ng <- 1024L
+  grid <- (seq_len(ng) - 1) / ng * (2 * pi)   # [0, 2pi), endpoint excluded
   cc <- cos(grid)
   s <- sin(grid)
   out <- numeric(length(mu))
@@ -221,7 +224,7 @@
     g <- gamma[idx[1]]
     D <- pmax(1 + a * a + b * b - 2 * a * cc - 2 * b * s, 1e-300)
     N <- pmax(1 + 2 * g * (cc - a) / D, 1e-300)
-    out[idx] <- max(log(N) - log(2 * pi))
+    out[idx] <- .circ_peak_refine(log(N) - log(2 * pi))
   }
   out
 }

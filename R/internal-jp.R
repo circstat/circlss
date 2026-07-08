@@ -19,6 +19,26 @@
 .JP_A_SMALL <- 1e-4     # |kappa psi| below this the psi-direction uses a series
 .JP_LOG_CAP <- 250.0    # cap on log(Vtilde); tames the 0*inf antipode corner
 
+## Peak of a periodic sample `v` on an even [0, 2pi) grid: the grid argmax
+## refined to the VERTEX of the parabola through its two circular neighbours.
+## For equally spaced (-1, y0), (0, y1), (1, y2) the vertex value is
+## y1 - (y2 - y0)^2 / (8 (y0 - 2 y1 + y2)) -- exact for a parabola (the 8 is not
+## a typo: 4*den is twice the correct correction and merely sign-flips the grid
+## max's error). Invariant to a constant offset, so `v` may be an un-normalized
+## log-kernel (the normalizer cancels in the deviance l_sat - l_hat). Shared by
+## the three skewed-family saturated references (.ssjp_lsat, .ajp_lsat, and
+## .kj_lsat in internal-kj.R); matches pycircstat2's _peak_loglik (after its
+## 4->8 fix).
+.circ_peak_refine <- function(v) {
+  ng <- length(v)
+  j <- which.max(v)
+  y1 <- v[j]
+  y0 <- v[if (j == 1L) ng else j - 1L]
+  y2 <- v[if (j == ng) 1L else j + 1L]
+  den <- y0 - 2 * y1 + y2
+  if (den < 0) y1 - (y2 - y0)^2 / (8 * den) else y1  # flat/convex -> grid max
+}
+
 ## 24-point Gauss-Legendre nodes/weights on [-1, 1] by Golub-Welsch (eigen of
 ## the symmetric tridiagonal Jacobi matrix) -- the dependency-free twin of
 ## scipy.special.roots_legendre(24); agreement to ~1e-15 is far inside the
@@ -312,14 +332,17 @@
 ## over the circle of the normalizer-free centred log-density
 ## h(phi; kappa, psi) + log(1 + lambda sin phi). The skew tilts the mode off
 ## phi = 0, so unlike the symmetric families this peak is not h(0) = kappa and
-## has no closed form; a fine grid suffices (deviance is a diagnostic, never
-## parity-checked). Used by ssjplss residuals (deviance) and postproc.
+## has no closed form; found on a 1024-pt [0, 2pi) grid + parabolic-vertex
+## refinement (.circ_peak_refine), bit-parity with pycircstat2's _peak_loglik.
+## Used by ssjplss residuals (deviance) and postproc.
 .ssjp_lsat <- function(kappa, psi, lambda) {
-  grid <- seq(-pi, pi, length.out = 721)
+  ng <- 1024L
+  grid <- (seq_len(ng) - 1) / ng * (2 * pi)   # [0, 2pi), endpoint excluded
   sg <- sin(grid)
   vapply(seq_along(kappa), function(i) {
-    h <- .jp_score_terms(grid, kappa[i], psi[i], second = FALSE)$h
-    max(h + log1p(lambda[i] * sg))
+    v <- .jp_score_terms(grid, kappa[i], psi[i], second = FALSE)$h +
+      log1p(lambda[i] * sg)
+    .circ_peak_refine(v)
   }, numeric(1))
 }
 
@@ -569,12 +592,15 @@
 ## Per-observation saturated reference for the asymmetric family: the maximum
 ## over the circle of the normalizer-free centred log-kernel h(g(phi)) at the
 ## warped angle g = phi + nu cos phi. The warp tilts the mode off phi = 0, so the
-## peak has no closed form; a fine grid suffices (deviance is a diagnostic, never
-## parity-checked). Used by ajplss residuals (deviance) and postproc.
+## peak has no closed form; found on a 1024-pt [0, 2pi) grid + parabolic-vertex
+## refinement (.circ_peak_refine), bit-parity with pycircstat2's _peak_loglik.
+## Used by ajplss residuals (deviance) and postproc.
 .ajp_lsat <- function(kappa, psi, nu) {
-  grid <- seq(-pi, pi, length.out = 721)
+  ng <- 1024L
+  grid <- (seq_len(ng) - 1) / ng * (2 * pi)   # [0, 2pi), endpoint excluded
+  cg <- cos(grid)
   vapply(seq_along(kappa), function(i) {
-    g <- grid + nu[i] * cos(grid)
-    max(.jp_score_terms(g, kappa[i], psi[i], second = FALSE)$h)
+    v <- .jp_score_terms(grid + nu[i] * cg, kappa[i], psi[i], second = FALSE)$h
+    .circ_peak_refine(v)
   }, numeric(1))
 }
