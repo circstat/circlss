@@ -40,17 +40,19 @@
 #' @param offset Optional model offset, as in \code{\link[mgcv]{gam}}.
 #' @param center For a circular response on the tan-half link (\code{vmlss} and
 #'   the other tan-link families; never \code{pnlss}, which has no wall), rotate
-#'   the response to a frame where the unreachable antipode \eqn{\theta = \pi}
-#'   lies away from the data before fitting, then report all directions back in
-#'   the original frame. \code{TRUE} (default) chooses the reference
-#'   automatically (the centre of the occupied arc) and is an exact no-op when
-#'   the data already clear the wall; \code{FALSE} disables it; a numeric value
-#'   sets the reference angle directly. Only response-scale directions
-#'   (\code{predict(type = "response")}, \code{fitted}, \code{plot}) are rotated
-#'   back; link-scale output (\code{coef}, \code{predict(type = "link")}) stays
-#'   in the centred frame. The applied rotation is stored in
-#'   \code{fit$circ_center}. A mean that must \emph{wind} across the wall cannot
-#'   be centred away -- use \code{\link{pnlss}} there.
+#'   the response to a frame whose origin is its circular mean before fitting,
+#'   then report all directions back in the original frame. This runs every fit
+#'   at \eqn{\eta \approx 0}, where \eqn{\mu = 2\,\mathrm{atan}(\eta)} is best
+#'   conditioned and furthest from the unreachable antipode
+#'   \eqn{\theta = \pi}. \code{TRUE} (default) chooses the reference
+#'   automatically (the weighted circular mean); \code{FALSE} disables it; a
+#'   numeric value sets the reference angle directly. Only response-scale
+#'   directions (\code{predict(type = "response")}, \code{fitted},
+#'   \code{plot}) are rotated back; link-scale output (\code{coef},
+#'   \code{predict(type = "link")}) stays in the centred frame, so read fitted
+#'   directions off the response scale, never off \code{coef}. The applied
+#'   rotation is stored in \code{fit$circ_center}. A mean that must \emph{wind}
+#'   across the wall cannot be centred away -- use \code{\link{pnlss}} there.
 #' @param object,x A fitted \code{circ_gam} model.
 #' @param ... Further arguments passed verbatim to \code{\link[mgcv]{gam}}
 #'   (\code{optimizer}, \code{control}, \code{sp}, \code{select}, \dots).
@@ -132,13 +134,13 @@ circ_gam <- function(formula, data, family = vmlss(), method = "REML",
                             nlp - length(flist)))
   }
 
-  ## center: rotate the circular response to a safe frame so the tan-half wall
-  ## (the antipode of the link origin, theta = pi) lands away from the data, fit
-  ## there, and let predict/fitted/plot rotate the reported directions back. A
-  ## no-op for families with no wall (pnlss's derived direction, linear-response
-  ## l~c) and for data already clear of the wall (`.circ_center_ref` snaps to 0).
-  ## Only the response LHS of the first formula is touched; the cyclic-smooth
-  ## RHS (and therefore `knots` below) is untouched.
+  ## center: rotate the circular response so its mean sits at the link origin,
+  ## fit there, and let predict/fitted/plot rotate the reported directions back.
+  ## A no-op for families with no wall (pnlss's derived direction, linear-
+  ## response l~c) and for a response whose mean is already at the origin (the
+  ## mean is a fixed point, so ref ~ 0). Only the response LHS of the first
+  ## formula is touched; the cyclic-smooth RHS (and therefore `knots` below) is
+  ## untouched.
   ref <- 0
   if (is_circlss && !isFALSE(center) && !is.na(.circ_wall_loc(family))) {
     resp_lhs <- flist[[1L]][[2L]]
@@ -181,7 +183,7 @@ circ_gam <- function(formula, data, family = vmlss(), method = "REML",
   fit
 }
 
-## ---- centering off the tan-half wall (`center = TRUE`) -----------------------
+## ---- centering onto the tan-half link origin (`center = TRUE`) --------------
 
 ## Column index of the circular location parameter that sits on the tan-half
 ## link -- the one carrying the antipode wall -- or NA when the family has none:
@@ -195,26 +197,43 @@ circ_gam <- function(formula, data, family = vmlss(), method = "REML",
   which(pc)[1L]
 }
 
-## Reference direction to rotate the response by so the tan-half wall lands away
-## from the data. The centre is the (weighted) CIRCULAR MEAN -- the canonical
-## location for circular data, and the only rotation-equivariant one: it makes
-## already-mean-centred data an exact fixed point (no second shift), unlike a
-## largest-gap rule whose cut disagrees with the mean for skewed/wide responses
-## and can land the wall on a regression's swept mean trajectory.
+## Reference direction to rotate the response by before fitting: the (weighted)
+## CIRCULAR MEAN, unconditionally. That is the canonical location for circular
+## data and the only rotation-equivariant one: it makes already-mean-centred
+## data an exact fixed point (no second shift), unlike a largest-gap rule whose
+## cut disagrees with the mean for skewed/wide responses and can land the wall
+## on a regression's swept mean trajectory.
 ##
-## We rotate the mean to 0 ONLY when it sits in the wall's half of the circle;
-## data whose mean is well clear of the wall is left untouched (exact no-op).
+## Rotating the mean to 0 puts the fitted location coefficient at eta ~ 0 for
+## EVERY fit, which is where the tan-half link is best conditioned. Do not gate
+## this on the data being near the wall: a gated rotation leaves a well-clear
+## response fitting at eta = tan(mu/2), which does not change the reachable
+## optimum but does raise the solver's non-convergence rate, and it makes the
+## frame a discontinuous function of the weights -- so a circ_mix component
+## whose mean drifts across the gate changes frame mid-EM.
+##
 ## Unweighted = circ_gam (the whole response); weighted = a circ_mix component's
-## responsibility-weighted mean. The two branches now use the same rule.
-.circ_center_ref <- function(theta, weights = NULL, snap = 0.05) {
+## responsibility-weighted mean. The two branches use the same rule.
+##
+## Mean resultant length below which the mean carries no direction at all:
+## orders of magnitude under any statistically meaningful resultant (a uniform
+## sample of n draws sits near 1/sqrt(n)), so it fires only on numerically
+## balanced data, where atan2 would resolve rounding noise into an arbitrary
+## angle that then moves between a mixture's M-steps.
+.CENTER_RBAR_FLOOR <- 1e-8
+
+.circ_center_ref <- function(theta, weights = NULL) {
   ok <- is.finite(theta)
   theta <- theta[ok]
   if (!length(theta)) return(0)
   w  <- if (is.null(weights)) rep.int(1, length(theta)) else weights[ok]
-  mu <- atan2(sum(w * sin(theta)), sum(w * cos(theta)))   # (weighted) circular mean
-  ## recentre only when the mean is in the wall's half of the circle
-  ref <- if (abs(wrap(mu - pi)) < pi / 2 + snap) mu else 0
-  if (!is.finite(ref) || abs(ref) < snap) 0 else ref
+  sw <- sum(w)
+  Cc <- sum(w * cos(theta))
+  Ss <- sum(w * sin(theta))
+  if (!is.finite(sw) || !is.finite(Cc) || !is.finite(Ss) || sw <= 0) return(0)
+  if (sqrt(Cc * Cc + Ss * Ss) / sw <= .CENTER_RBAR_FLOOR) return(0)
+  ref <- atan2(Ss, Cc)                                    # (weighted) circular mean
+  if (is.finite(ref)) ref else 0
 }
 
 ## Rotate the circular-location column of a response-scale matrix back to the

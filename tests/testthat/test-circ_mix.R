@@ -321,7 +321,9 @@ test_that(".circ_logpdf is per-observation and sums to the fitted log-likelihood
   expect_length(lp, n)
   expect_true(all(is.finite(lp)))
   expect_equal(sum(lp), as.numeric(logLik(fit)), tolerance = 1e-4)
-  expect_equal(lp, circlss:::.circ_logpdf(fit, fit$model))            # default frame
+  # a SUPPLIED newdata is in the original frame and is rotated into the fit
+  # frame; the default (fit$model) is already there and must not be rotated again
+  expect_equal(lp, circlss:::.circ_logpdf(fit, data.frame(y = y, x = x)))
   expect_length(circlss:::.circ_logpdf(fit, data.frame(y = y[1:5], x = x[1:5])), 5)
   expect_error(circlss:::.circ_logpdf(fit, data.frame(x = 0)), "response")
 })

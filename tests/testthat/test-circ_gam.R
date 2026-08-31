@@ -74,16 +74,34 @@ test_that("weights are forwarded to mgcv by name, not dropped", {
 
 # ---- center = TRUE machinery (fit-free) -------------------------------------
 # The reference chooser, wall-column gate and response rotate-back. .circ_center_ref
-# rotates the (weighted) CIRCULAR MEAN to 0, but only when it sits near the wall.
-# The hot wall-collapse recovery / round-trip / circ_mix behaviour are validated
-# separately by model-fitting scripts, kept out of this fast suite.
+# rotates the (weighted) CIRCULAR MEAN to 0, unconditionally, so every tan-half
+# fit runs at eta ~ 0. The hot wall-collapse recovery / round-trip / circ_mix
+# behaviour are validated separately by model-fitting scripts, kept out of this
+# fast suite.
 
-test_that(".circ_center_ref is an exact no-op when the wall is already clear", {
+test_that(".circ_center_ref is the circular mean whatever the direction", {
   set.seed(1)
-  # concentrated near 0: circular mean ~0, far from the wall -> ref 0
-  expect_equal(circlss:::.circ_center_ref(wrap(rnorm(200, 0, 0.4))), 0)
-  # a wide symmetric fan also has circular mean ~0 -> still a no-op
-  expect_equal(circlss:::.circ_center_ref(wrap(seq(-2.0, 2.0, length.out = 200))), 0)
+  # the rotation is unconditional; data already at the origin land on ref ~ 0
+  # because the mean is a fixed point, not because a gate skipped them
+  for (th in list(wrap(rnorm(200, 0, 0.4)),               # already at the origin
+                  wrap(seq(-2.0, 2.0, length.out = 200)), # a wide symmetric fan
+                  wrap(rnorm(200, 1.0, 0.3)),             # well clear of the wall
+                  wrap(rnorm(200, 2.6, 0.3)))) {          # near the wall
+    mu <- atan2(sum(sin(th)), sum(cos(th)))
+    expect_equal(circlss:::.circ_center_ref(th), mu)
+    # and rotating by ref lands the mean on the origin
+    rot <- th - circlss:::.circ_center_ref(th)
+    expect_lt(abs(atan2(sum(sin(rot)), sum(cos(rot)))), 1e-8)
+  }
+})
+
+test_that(".circ_center_ref is 0 when the mean is undefined", {
+  # a resultant of length 0 leaves the mean undefined; ref falls back to 0
+  # rather than to an arbitrary angle
+  th <- c(0, pi / 2, pi, 3 * pi / 2)                      # exactly balanced
+  expect_equal(circlss:::.circ_center_ref(th), 0)
+  expect_equal(circlss:::.circ_center_ref(th, weights = rep(0, 4)), 0)
+  expect_equal(circlss:::.circ_center_ref(numeric(0)), 0)
 })
 
 test_that(".circ_center_ref moves the wall off data that straddle pi", {
@@ -98,11 +116,11 @@ test_that(".circ_center_ref moves the wall off data that straddle pi", {
 test_that(".circ_center_ref weighted branch centers a component's own mode", {
   set.seed(3)
   th <- wrap(c(rnorm(100, pi, 0.3), rnorm(100, 0, 0.3)))
-  # weight only the near-pi mode -> reference ~ pi
+  # each circ_mix component gets its own frame: weight the near-pi mode -> ~pi
   ref <- circlss:::.circ_center_ref(th, weights = c(rep(1, 100), rep(0, 100)))
   expect_lt(abs(wrap(ref - pi)), 0.3)
-  # weight only the near-0 mode (clear of the wall) -> no-op
-  expect_equal(circlss:::.circ_center_ref(th, weights = c(rep(0, 100), rep(1, 100))), 0)
+  # weight only the near-0 mode -> ~0
+  expect_lt(abs(circlss:::.circ_center_ref(th, weights = c(rep(0, 100), rep(1, 100)))), 0.3)
 })
 
 test_that(".circ_wall_loc flags tan-half circular locations only", {

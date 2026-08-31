@@ -1303,20 +1303,22 @@ cmp_sp <- function(cp) {
          "family '", fam$family, "' has none.")
   f1   <- if (is.list(fit$formula)) fit$formula[[1L]] else fit$formula
   resp <- all.vars(f1[[2L]])[1L]               # the LHS (response) name
-  if (missing(newdata) || is.null(newdata))
-    newdata <- fit$model
+  supplied <- !(missing(newdata) || is.null(newdata))
+  if (!supplied) newdata <- fit$model
   if (is.null(newdata[[resp]]))
     stop("newdata must carry the response '", resp,
          "' for the density to be evaluated.")
   Xlp <- stats::predict(fit, newdata = newdata, type = "lpmatrix")  # carries lpi
   y   <- as.numeric(newdata[[resp]])
-  ## coef/Xlp live in the component's (possibly centered) fit frame; align the
-  ## original-frame response to it so the density is evaluated consistently. The
-  ## value is frame-independent (cos(y - mu) is unchanged), so responsibilities,
-  ## loglik and BIC are identical to an uncentered fit -- centering only changes
-  ## which basin the M-step reaches.
+  ## `newdata` is in the ORIGINAL (user) frame and must be rotated into the
+  ## component's fit frame below. `fit$model` is the frame the model was FITTED
+  ## on, which circ_gam's center= already rotated -- rotating that again would
+  ## double-count the centring, so the default path skips the alignment.
+  ## The value is frame-independent (cos(y - mu) is unchanged), so
+  ## responsibilities, loglik and BIC are identical to an uncentered fit --
+  ## centering only changes which basin the M-step reaches.
   ctr <- fit$circ_center
-  if (!is.null(ctr) && is.finite(ctr) && ctr != 0) y <- wrap(y - ctr)
+  if (supplied && !is.null(ctr) && is.finite(ctr) && ctr != 0) y <- wrap(y - ctr)
   drop(fam$ll(y, Xlp, stats::coef(fit), rep(1, nrow(newdata)),
               fam, deriv = 0)$l0)
 }

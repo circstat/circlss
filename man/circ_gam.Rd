@@ -70,17 +70,19 @@ applies.}
 
 \item{center}{For a circular response on the tan-half link (\code{vmlss} and
 the other tan-link families; never \code{pnlss}, which has no wall), rotate
-the response to a frame where the unreachable antipode \eqn{\theta = \pi}
-lies away from the data before fitting, then report all directions back in
-the original frame. \code{TRUE} (default) chooses the reference
-automatically (the centre of the occupied arc) and is an exact no-op when
-the data already clear the wall; \code{FALSE} disables it; a numeric value
-sets the reference angle directly. Only response-scale directions
-(\code{predict(type = "response")}, \code{fitted}, \code{plot}) are rotated
-back; link-scale output (\code{coef}, \code{predict(type = "link")}) stays
-in the centred frame. The applied rotation is stored in
-\code{fit$circ_center}. A mean that must \emph{wind} across the wall cannot
-be centred away -- use \code{\link{pnlss}} there.}
+the response to a frame whose origin is its circular mean before fitting,
+then report all directions back in the original frame. This runs every fit
+at \eqn{\eta \approx 0}, where \eqn{\mu = 2\,\mathrm{atan}(\eta)} is best
+conditioned and furthest from the unreachable antipode
+\eqn{\theta = \pi}. \code{TRUE} (default) chooses the reference
+automatically (the weighted circular mean); \code{FALSE} disables it; a
+numeric value sets the reference angle directly. Only response-scale
+directions (\code{predict(type = "response")}, \code{fitted},
+\code{plot}) are rotated back; link-scale output (\code{coef},
+\code{predict(type = "link")}) stays in the centred frame, so read fitted
+directions off the response scale, never off \code{coef}. The applied
+rotation is stored in \code{fit$circ_center}. A mean that must \emph{wind}
+across the wall cannot be centred away -- use \code{\link{pnlss}} there.}
 
 \item{...}{Further arguments passed verbatim to \code{\link[mgcv]{gam}}
 (\code{optimizer}, \code{control}, \code{sp}, \code{select}, \dots).}
