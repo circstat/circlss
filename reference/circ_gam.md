@@ -107,17 +107,18 @@ print(x, ...)
 
   For a circular response on the tan-half link (`vmlss` and the other
   tan-link families; never `pnlss`, which has no wall), rotate the
-  response to a frame where the unreachable antipode \\\theta = \pi\\
-  lies away from the data before fitting, then report all directions
-  back in the original frame. `TRUE` (default) chooses the reference
-  automatically (the centre of the occupied arc) and is an exact no-op
-  when the data already clear the wall; `FALSE` disables it; a numeric
-  value sets the reference angle directly. Only response-scale
-  directions (`predict(type = "response")`, `fitted`, `plot`) are
-  rotated back; link-scale output (`coef`, `predict(type = "link")`)
-  stays in the centred frame. The applied rotation is stored in
-  `fit$circ_center`. A mean that must *wind* across the wall cannot be
-  centred away – use
+  response to a frame whose origin is its circular mean before fitting,
+  then report all directions back in the original frame. This runs every
+  fit at \\\eta \approx 0\\, where \\\mu = 2\\\mathrm{atan}(\eta)\\ is
+  best conditioned and furthest from the unreachable antipode \\\theta =
+  \pi\\. `TRUE` (default) chooses the reference automatically (the
+  weighted circular mean); `FALSE` disables it; a numeric value sets the
+  reference angle directly. Only response-scale directions
+  (`predict(type = "response")`, `fitted`, `plot`) are rotated back;
+  link-scale output (`coef`, `predict(type = "link")`) stays in the
+  centred frame, so read fitted directions off the response scale, never
+  off `coef`. The applied rotation is stored in `fit$circ_center`. A
+  mean that must *wind* across the wall cannot be centred away – use
   [`pnlss`](https://circstat.github.io/circlss/reference/pnlss.md)
   there.
 
