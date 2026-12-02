@@ -122,6 +122,70 @@ test_that("the search objective J matches its closed form", {
                200 + 2 * 5)
 })
 
+## ---- restarts are ranked on J, the comparator that also chooses K -------------
+test_that("restarts keep the smallest objective, not the largest loglik", {
+  ## A run that reaches a higher log-likelihood by spending more edf loses to a
+  ## leaner run with a smaller J; basin hits count runs at the kept J.
+  state <- function(loglik, edf)
+    list(K = 2L, loglik = loglik,
+         components = list(list(fit = list(edf = edf / 2)),
+                           list(fit = list(edf = edf / 2))))
+  runs <- list(state(-100, 20), state(-101, 6), state(-101, 6))
+  i <- 0L
+  local_mocked_bindings(
+    .circ_mix_em_once = function(...) { i <<- i + 1L; runs[[i]] },
+    .package = "circlss")
+  lam <- log(100)
+  best <- circlss:::.circ_mix_restarts(NULL, NULL, NULL, 2L, circ_mix.control(),
+                                       "y", 3L, lam = lam)
+  ## loglik / total edf: the wiggly run has the best loglik, the lean run the best
+  ## J at lam = log(100): 200 + 4.605 * 21 = 296.7 vs 202 + 4.605 * 7 = 234.2
+  expect_equal(best$loglik, -101)
+  expect_equal(best$restart_lls, c(-100, -101, -101))
+  expect_equal(best$restart_J, c(200 + 21 * lam, 202 + 7 * lam, 202 + 7 * lam))
+  expect_equal(best$basin_hits, 2L)
+})
+
+## ---- penalty = "fixed": the smoothing parameters tied at the initial partition
+test_that("the tied pilot minimises the summed REML at the initial partition", {
+  ## On crossing curves the pooled response is nearly flat, so a single fit on all
+  ## the data smooths hard; the tied pilot minimises the components' summed REML
+  ## criterion at the initial partition instead, so it sits far below the pooled
+  ## value and no nearby shared sp scores better there. The pilot leaves the RNG
+  ## stream where it found it, and with K = 1 it is the pooled value.
+  set.seed(4)
+  n <- 300
+  x <- runif(n, -1, 1); z <- sample(0:1, n, TRUE)
+  y <- (ifelse(z == 0, 1.2, -1.2) * sin(pi * x) + rnorm(n) / 3) %% (2 * pi)
+  d <- data.frame(y, x)
+  ctl <- circ_mix.control(penalty = "fixed", seed = 1)
+  grp <- seq_len(n)
+  pooled <- circlss:::.circ_mix_pooled_sp(y ~ s(x), d, vmlss())
+  set.seed(1)
+  before <- .Random.seed
+  tied <- circlss:::.circ_mix_tied_sp(y ~ s(x), d, vmlss(), 2L, ctl, grp)
+  expect_identical(.Random.seed, before)
+  expect_length(tied, 1L)
+  expect_lt(tied, pooled / 20)
+
+  ## the partition the pilot used: restart 1's, from the first restart seed
+  set.seed(1)
+  set.seed(sample.int(.Machine$integer.max, 1L))
+  feat <- circlss:::.circ_mix_init_features(y ~ s(x), d, vmlss(), grp)
+  g <- circlss:::.circ_mix_init_gamma(ctl$init, feat, 2L, n)
+  summed_reml <- function(sp) sum(vapply(1:2, function(k)
+    circlss:::.circ_mix_fit_component(y ~ s(x), d, vmlss(),
+                                      weights = pmax(g[, k], ctl$wfloor),
+                                      sp = sp)$fit$gcv.ubre, numeric(1)))
+  at <- summed_reml(tied)
+  expect_lte(at, summed_reml(tied * exp(0.5)))
+  expect_lte(at, summed_reml(tied * exp(-0.5)))
+  expect_lt(at, summed_reml(pooled))
+
+  expect_equal(circlss:::.circ_mix_tied_sp(y ~ s(x), d, vmlss(), 1L, ctl, grp),
+               pooled)
+})
+
 ## ---- circ_mix.control() ------------------------------------------------------
 test_that("circ_mix.control returns the committed fields and guards init", {
   ct <- circ_mix.control()

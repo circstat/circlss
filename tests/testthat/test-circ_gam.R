@@ -138,3 +138,63 @@ test_that(".circ_rotate_response shifts only the circular column, wrapped", {
   expect_identical(circlss:::.circ_rotate_response(p, vmlss(), 0), p)   # ref 0 = no-op
   expect_identical(circlss:::.circ_rotate_response(p, pnlss(), 0.5), p) # no wall = no-op
 })
+
+## ---- the centred location's eta origin -------------------------------------
+test_that("tanhalf.link(origin) moves only the eta origin", {
+  base <- tanhalf.link(); lk <- tanhalf.link(1)
+  mu <- seq(-3, 3, length.out = 61)
+  expect_equal(lk$linkfun(0), 1)
+  expect_equal(lk$linkfun(mu), base$linkfun(mu) + 1)
+  expect_equal(lk$linkinv(lk$linkfun(mu)), mu)
+  expect_equal(lk$mu.eta(lk$linkfun(mu)), base$mu.eta(base$linkfun(mu)))
+  for (d in c("d2link", "d3link", "d4link"))
+    expect_identical(lk[[d]](mu), base[[d]](mu))
+  expect_equal(base$origin, 0)
+})
+
+test_that("an intercept-only fit reaches the MLE from every log kappa start", {
+  ## gam.fit5 caps each Newton step at a tenth of the coefficient norm and calls a
+  ## fit converged at maxit. With the centred location intercept at eta = 0, a fit
+  ## whose log kappa had to change sign shrank toward 0 and was returned there as
+  ## converged (start +0.3: 2e-10 against an optimum of -0.999). At eta origin 1
+  ## every start reaches the vM MLE, kappa the root of A1(kappa) = Rbar.
+  set.seed(7)
+  y <- (1 + rnorm(40) * 1.4) %% (2 * pi)
+  d <- data.frame(rad = y)
+  rbar <- sqrt(mean(cos(y))^2 + mean(sin(y))^2)
+  A1 <- function(k) besselI(k, 1, expon.scaled = TRUE) /
+    besselI(k, 0, expon.scaled = TRUE)
+  kappa <- uniroot(function(k) A1(k) - rbar, c(1e-8, 1e3), tol = 1e-14)$root
+  for (s in c(-1, -0.3, 0, 0.3, 1)) {
+    f <- suppressWarnings(circ_gam(rad ~ 1, data = d, family = vmlss(),
+                                   start = c(circlss:::.CENTER_ETA_ORIGIN, s)))
+    expect_equal(unname(coef(f)[2]), log(kappa), tolerance = 1e-5)
+    expect_equal(unname(coef(f)[1]), 1, tolerance = 1e-6)
+  }
+})
+
+test_that("center moves only the location's eta origin", {
+  ## Against the same rotation fitted at the classical origin (a hand-rotated
+  ## response, center = FALSE) the centred fit's location intercept is 1 higher
+  ## and nothing else moves: the unpenalised intercept absorbs the shift exactly.
+  set.seed(6)
+  n <- 300
+  x <- runif(n)
+  th <- (1 + 0.6 * sin(2 * pi * x) + rnorm(n) / 3) %% (2 * pi)
+  g <- circ_gam(list(th ~ s(x), ~ s(x)), data = data.frame(th, x))
+  expect_equal(g$family$linfo[[1]]$origin, 1)
+  expect_equal(vmlss()$linfo[[1]]$origin, 0)
+  d0 <- data.frame(th = wrap(th - g$circ_center), x)
+  g0 <- circ_gam(list(th ~ s(x), ~ s(x)), data = d0, center = FALSE)
+  expect_equal(g0$family$linfo[[1]]$origin, 0)
+  shift <- c(1, rep(0, length(coef(g)) - 1))
+  expect_equal(unname(coef(g)), unname(coef(g0)) + shift, tolerance = 1e-5)
+  nd <- data.frame(x = seq(0, 1, length.out = 50))
+  expect_equal(unname(predict(g, nd, type = "response")[, 1]),
+               unname(wrap(predict(g0, nd, type = "response")[, 1] + g$circ_center)),
+               tolerance = 1e-5)
+  ## a centred fit's own family fitted with center = FALSE is classical again
+  u <- circ_gam(list(th ~ s(x), ~ s(x)), data = data.frame(th, x),
+                family = g$family, center = FALSE)
+  expect_equal(u$family$linfo[[1]]$origin, 0)
+})

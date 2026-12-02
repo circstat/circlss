@@ -80,3 +80,26 @@ test_that("A1 derivative chain is FD-consistent, including the series branch", {
   expect_equal(d2(kappa), fd(d1, kappa, 1e-5), tolerance = 1e-6)
   expect_equal(d3(kappa), fd(d2, kappa, 1e-4), tolerance = 1e-5)
 })
+
+test_that(".besselIe is besselI up to 1e5 and Hankel's expansion past it", {
+  be <- circlss:::.besselIe
+  x <- c(0, 0.5, 30, 700, 5e4, 1e5)
+  for (nu in c(0, 1, 2, 60)) {
+    expect_identical(be(x, nu), besselI(x, nu, expon.scaled = TRUE))
+    # continuous across R's cutoff, above which besselI(expon.scaled) is 0
+    expect_equal(be(1e5 * (1 + 1e-13), nu),
+                 besselI(1e5, nu, expon.scaled = TRUE), tolerance = 1e-12)
+  }
+  # I_{nu-1} - I_{nu+1} = (2 nu / x) I_nu; the difference cancels to ~eps x / 2
+  for (x in c(2e5, 1e6))
+    expect_equal(be(x, 0) - be(x, 2), 2 / x * be(x, 1), tolerance = 1e-9)
+  # pycircstat2's twin (scipy's ive below 2^30) at 2e5 and 1e6
+  expect_equal(be(c(2e5, 1e6), 0),
+               c(0.0008920626156167399, 0.0003989423302692458), tolerance = 1e-15)
+  for (x in c(1e12, 1e300))
+    expect_equal(be(x, 0), 1 / sqrt(2 * pi * x), tolerance = 1e-11)
+  expect_identical(be(Inf, 0), 0)
+  # A1 past the cutoff, where the besselI ratio is 0/0
+  k <- c(2e5, 1e6, 1e9)
+  expect_equal(circlss:::A1(k), 1 - 1 / (2 * k) - 1 / (8 * k^2), tolerance = 1e-15)
+})

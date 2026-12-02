@@ -1,10 +1,39 @@
 ## Bessel-ratio helpers for the von Mises family: A1, A1inv, A1prime, A1prime2
-## and A1prime3.
-## Exponentially scaled Bessel functions keep
-## every expression finite at large kappa, where I0/I1 themselves overflow.
+## and A1prime3, and the scaled Bessel function they and every other
+## Bessel evaluation in the package go through. Exponentially scaled Bessel
+## functions keep every expression finite at large kappa, where I0/I1
+## themselves overflow.
+
+## exp(-x) I_nu(x), x >= 0. R's besselI(x, nu, expon.scaled = TRUE) returns
+## exactly 0 for x > 1e5 (its xlrg_BESS_IJ cutoff), where the value is
+## (2 pi x)^(-1/2) (1 + O(1/x)), so a log of it is -Inf and a ratio of two is
+## NaN. Past the cutoff this sums Hankel's large-argument expansion (DLMF
+## 10.40.1), I_nu(x) e^-x ~ (2 pi x)^(-1/2) sum_k (-1)^k a_k(nu) / x^k with
+## a_k(nu) = prod_{j <= k} (4 nu^2 - (2j - 1)^2) / (k! 8^k), until a term falls
+## below double precision: four or five terms for nu <= 2, about ten at nu = 60.
+.BESSELIE_XMAX <- 1e5
+.besselIe <- function(x, nu) {
+  out <- besselI(pmin(x, .BESSELIE_XMAX), nu, expon.scaled = TRUE)
+  if (!length(out)) return(out)
+  xv <- rep_len(as.numeric(x), length(out))
+  big <- !is.na(xv) & xv > .BESSELIE_XMAX
+  if (any(big)) {
+    xb <- xv[big]
+    m <- 4 * rep_len(as.numeric(nu), length(out))[big]^2
+    term <- rep(1, length(xb))
+    s <- term
+    for (k in seq_len(40L)) {
+      term <- -term * (m - (2 * k - 1)^2) / (8 * k * xb)
+      s <- s + term
+      if (all(abs(term) <= 1e-17 * abs(s))) break
+    }
+    out[big] <- s / sqrt(2 * pi * xb)
+  }
+  out
+}
 
 A1 <- function(kappa) {
-  besselI(kappa, 1, expon.scaled = TRUE) / besselI(kappa, 0, expon.scaled = TRUE)
+  .besselIe(kappa, 1) / .besselIe(kappa, 0)
 }
 
 ## Inverse of A1: solve A1(kappa) = R for the von Mises concentration kappa >= 0.

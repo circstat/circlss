@@ -283,8 +283,8 @@
   if (q == 0) return(1.0)
   if (kappa < .JP_KAPPA_TOL) return(0.0)
   if (abs(psi) < .JP_PSI_TOL)
-    return(besselI(kappa, q, expon.scaled = TRUE) /
-             besselI(kappa, 0, expon.scaled = TRUE))
+    return(.besselIe(kappa, q) /
+             .besselIe(kappa, 0))
   gp <- .jp_gl_panels(kappa, psi)
   nodes <- gp$nodes
   e <- gp$weights * exp(.jp_log_kernel(nodes, kappa, psi) - kappa)
@@ -304,7 +304,7 @@
   live <- kappa >= .JP_KAPPA_TOL
   vm <- live & (abs(psi) < .JP_PSI_TOL)
   if (any(vm))
-    out[vm] <- -(log(2 * pi * besselI(kappa[vm], 0, expon.scaled = TRUE)) +
+    out[vm] <- -(log(2 * pi * .besselIe(kappa[vm], 0)) +
                    kappa[vm])
   gen <- which(live & !vm)
   if (length(gen)) {

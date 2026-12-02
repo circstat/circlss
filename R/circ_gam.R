@@ -42,9 +42,17 @@
 #'   the other tan-link families; never \code{pnlss}, which has no wall), rotate
 #'   the response to a frame whose origin is its circular mean before fitting,
 #'   then report all directions back in the original frame. This runs every fit
-#'   at \eqn{\eta \approx 0}, where \eqn{\mu = 2\,\mathrm{atan}(\eta)} is best
-#'   conditioned and furthest from the unreachable antipode
-#'   \eqn{\theta = \pi}. \code{TRUE} (default) chooses the reference
+#'   at \eqn{\mu = 0}, where the tan-half link is best conditioned and furthest
+#'   from the unreachable antipode \eqn{\theta = \pi}. A centred fit also moves
+#'   the location's \eqn{\eta} origin to 1: its link is
+#'   \eqn{\mu = 2\,\mathrm{atan}(\eta - 1)}, so the location intercept sits
+#'   near 1, not 0, and \code{start} values are on that scale. \code{gam.fit5}
+#'   caps each Newton step at a tenth of the coefficient norm; with the intercept
+#'   at 0, an intercept-only fit started on the wrong side of
+#'   \eqn{\log\kappa = 0} shrinks toward 0 and stops there, reported as
+#'   converged. \eqn{\mu} and the likelihood are unchanged; \code{center =
+#'   FALSE} keeps the classical \eqn{\eta = \tan(\mu/2)}. \code{TRUE}
+#'   (default) chooses the reference
 #'   automatically (the weighted circular mean); \code{FALSE} disables it; a
 #'   numeric value sets the reference angle directly. Only response-scale
 #'   directions (\code{predict(type = "response")}, \code{fitted},
@@ -141,7 +149,17 @@ circ_gam <- function(formula, data, family = vmlss(), method = "REML",
   ## mean is a fixed point, so ref ~ 0). Only the response LHS of the first
   ## formula is touched; the cyclic-smooth RHS (and therefore `knots` below) is
   ## untouched.
+  ## `center` also sets the location link's eta origin: .CENTER_ETA_ORIGIN for a
+  ## centred fit, the classical 0 otherwise, so the parametrisation follows
+  ## `center` alone and not whichever family object (a centred fit's own, say)
+  ## was passed in.
   ref <- 0
+  if (is_circlss && !is.na(loc <- .circ_wall_loc(family))) {
+    origin <- if (isFALSE(center)) 0 else .CENTER_ETA_ORIGIN
+    cur <- family$linfo[[loc]]$origin
+    if (!identical(if (is.null(cur)) 0 else cur, origin))
+      family$linfo[[loc]] <- tanhalf.link(origin)
+  }
   if (is_circlss && !isFALSE(center) && !is.na(.circ_wall_loc(family))) {
     resp_lhs <- flist[[1L]][[2L]]
     yc <- tryCatch(as.numeric(eval(resp_lhs, data, environment(flist[[1L]]))),
@@ -204,8 +222,10 @@ circ_gam <- function(formula, data, family = vmlss(), method = "REML",
 ## cut disagrees with the mean for skewed/wide responses and can land the wall
 ## on a regression's swept mean trajectory.
 ##
-## Rotating the mean to 0 puts the fitted location coefficient at eta ~ 0 for
-## EVERY fit, which is where the tan-half link is best conditioned. Do not gate
+## Rotating the mean to mu = 0 puts EVERY fit at the tan-half link's best
+## conditioned point, the inflection of 2 atan, as far from the wall as the circle
+## allows. (The coefficient there is .CENTER_ETA_ORIGIN, not 0; the rotation and
+## the eta origin are separate choices.) Do not gate
 ## this on the data being near the wall: a gated rotation leaves a well-clear
 ## response fitting at eta = tan(mu/2), which does not change the reachable
 ## optimum but does raise the solver's non-convergence rate, and it makes the
@@ -221,6 +241,17 @@ circ_gam <- function(formula, data, family = vmlss(), method = "REML",
 ## balanced data, where atan2 would resolve rounding noise into an arbitrary
 ## angle that then moves between a mixture's M-steps.
 .CENTER_RBAR_FLOOR <- 1e-8
+
+## Linear-predictor value of the circular location at the centring reference: a
+## centred fit uses tanhalf.link(.CENTER_ETA_ORIGIN), mu = 2 atan(eta - 1).
+## gam.fit5 caps each Newton step at 0.1 * ||beta|| (gam.fit4.r:1085-1088) and
+## calls a fit converged once it reaches maxit. At origin 0 a centred
+## intercept-only fit has ||beta|| = |log kappa|, so a start whose log kappa has
+## the wrong sign shrinks toward 0 by a factor 0.9 per step and is returned there
+## as converged (start +0.3, optimum -0.999, returned 2e-10). An origin of 1 keeps
+## ||beta|| >= 1 near the optimum. mu, the likelihood and every Newton direction
+## are unchanged; only the coefficient origin moves.
+.CENTER_ETA_ORIGIN <- 1
 
 .circ_center_ref <- function(theta, weights = NULL) {
   ok <- is.finite(theta)

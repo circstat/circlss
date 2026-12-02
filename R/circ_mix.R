@@ -88,7 +88,8 @@
 #' moves (\code{move}, \code{K_from}, \code{K_to}, \code{J_from}, \code{J_to}); for
 #' \code{"grid"}, the \code{K}-by-\code{K} sweep (\code{loglik}, \code{df},
 #' \code{bic}, \code{J}); \code{NULL} for \code{"fixed"}.}
-#' \item{restarts}{the per-restart log-likelihoods and the basin-hit count.}
+#' \item{restarts}{the per-restart log-likelihoods \code{lls} and objectives
+#' \code{J} (the kept run has the smallest \eqn{J}), and the basin-hit count.}
 #' Methods provided: \code{print}, \code{summary}, \code{predict}, \code{coef},
 #' \code{logLik} (so \code{AIC}/\code{BIC} work), and \code{\link{plot.circ_mix}}.
 #' @details
@@ -97,7 +98,11 @@
 #' that records the observed-data mixture log-likelihood and updates the
 #' responsibilities. For parametric (penalty-free) components the EM is monotone.
 #' The fit is repeated from \code{restarts} random responsibility seeds and the
-#' largest-log-likelihood run is kept; \code{$restarts$basin_hits} reports how many
+#' run with the smallest objective \eqn{J = -2 \log L + \lambda\,df} is kept (the
+#' comparator that also chooses \code{K}, the BIC by default), so a run that buys
+#' likelihood with wiggle pays for the degrees of freedom it spent; for parametric
+#' components every run has the same \eqn{df} and this is the
+#' largest-log-likelihood run. \code{$restarts$basin_hits} reports how many
 #' restarts reached it (a health signal). For parametric components, and for smooth
 #' components under \code{penalty = "fixed"}, the EM is monotone and a non-monotone
 #' step is warned about; under \code{penalty = "auto"} a moving smoothing penalty
@@ -150,8 +155,8 @@
 #' selects them by REML per component (automatic smoothness, the GAM way; the
 #' per-iteration search is warm-started across iterations and driven by the extended
 #' Fellner--Schall optimiser by default, so it stays cheap -- see \code{optimizer}),
-#' \code{"fixed"} freezes one pooled value (faster and monotone, and a guard against a
-#' component over-flexing to absorb another cluster). Their degrees of freedom enter the BIC as the \emph{effective}
+#' \code{"fixed"} freezes one value shared by the components (faster and monotone,
+#' and a guard against a component over-flexing to absorb another cluster). Their degrees of freedom enter the BIC as the \emph{effective}
 #' \code{sum(edf)}, which mgcv reports at the fixed or selected smoothing parameters,
 #' so the criterion stays well defined under regularisation. \code{assign = "hard"}
 #' switches the E-step to classification EM (CEM); with \code{group = ~ id} it
@@ -278,8 +283,9 @@ circ_mix <- function(formula, data, family = vmlss(),
   ## ---- carry the E-step rule + penalty handling on the control --------------
   ## `assign` (soft EM vs hard CEM) rides the control so the EM core reads it
   ## without a new threaded argument. For penalty = "fixed"/"scheduled" the M-step
-  ## smoothing parameters are seeded ONCE here, from a pooled single-component pilot
-  ## fit on all the data -- "fixed" holds it for every component and iteration (so
+  ## smoothing parameters are seeded ONCE here, tied across the components at the
+  ## initial partition (.circ_mix_tied_sp) -- "fixed" holds them for every component
+  ## and iteration (so
   ## the penalty never moves and the EM is monotone in the penalised objective, the
   ## plan's "select lambda once" choice), "scheduled" starts from it and re-adapts
   ## periodically. It matters only for smooth components: a parametric formula has no
@@ -288,7 +294,8 @@ circ_mix <- function(formula, data, family = vmlss(),
   control$assign <- assign
   if (control$penalty %in% c("fixed", "scheduled") && is.null(control$sp) &&
       .circ_mix_formula_smooth(formula)) {
-    control$sp <- tryCatch(.circ_mix_pooled_sp(formula, data, family, ...),
+    control$sp <- tryCatch(.circ_mix_tied_sp(formula, data, family, K, control,
+                                             grp, ...),
                            error = function(e) NULL)
     if (is.null(control$sp)) {
       warning("circ_mix: penalty = \"", control$penalty, "\" pilot fit failed; ",
@@ -341,7 +348,8 @@ circ_mix <- function(formula, data, family = vmlss(),
     converged = best$converged,
     ll_path   = best$ll_path,
     monotone  = best$monotone,
-    restarts  = list(R = best$R, lls = best$restart_lls, basin_hits = best$basin_hits),
+    restarts  = list(R = best$R, lls = best$restart_lls, J = best$restart_J,
+                     basin_hits = best$basin_hits),
     move_trace = res$trace,             # NULL (fixed) | accepted moves (greedy) | sweep (grid)
     geometry  = if (inherits(best$components[[1L]], "circ_mix_product")) "joint"
                 else .circ_geometry(best$components[[1L]]$fit)$kind,
@@ -352,8 +360,8 @@ circ_mix <- function(formula, data, family = vmlss(),
 #' @rdname circ_mix
 #' @param lambda The penalty multiplier on the degrees of freedom in the model
 #'   objective \eqn{J}; \code{NULL} uses \code{log(n_units)}, making \eqn{J} the BIC.
-#' @param restarts Number of random-restart EM runs; the largest-log-likelihood
-#'   run is kept.
+#' @param restarts Number of random-restart EM runs; the run with the smallest
+#'   objective \eqn{J} (the BIC at the default \code{lambda}) is kept.
 #' @param init Initialisation of the responsibilities: \code{"kmeans"} (default;
 #'   restart 1 seeds by clustering the response -- circular k-means
 #'   (\code{\link{circ_kmeans}}) on the circle / torus for an angular response,
@@ -386,12 +394,16 @@ circ_mix <- function(formula, data, family = vmlss(),
 #'   penalised (smooth) terms. \code{"auto"} (default) lets REML select them every M-step,
 #'   so each component gets its own automatically-chosen smoothness -- the usual GAM
 #'   behaviour; the trade-off is that the moving penalty makes the EM non-monotone for
-#'   smooth components. \code{"fixed"} selects a single smoothness \emph{once}, from a
-#'   pooled single-component pilot fit on all the data, and holds it for every component
-#'   and iteration -- an opt-in for speed (no per-M-step REML search), a monotone EM, or
-#'   robustness when \code{"auto"}'s per-component adaptivity lets a component over-flex
-#'   and absorb a neighbouring cluster; the cost is one shared smoothness rather than a
-#'   per-component one. \code{"scheduled"} starts from that same pooled value and
+#'   smooth components. \code{"fixed"} selects a single smoothness \emph{once} and
+#'   holds it for every component and iteration -- an opt-in for speed (no per-M-step
+#'   REML search), a monotone EM, or robustness when \code{"auto"}'s per-component
+#'   adaptivity lets a component over-flex and absorb a neighbouring cluster; the cost
+#'   is one shared smoothness rather than a per-component one. That smoothness is the
+#'   REML optimum with the smoothing parameters tied across the components at the
+#'   initial partition (\code{init} at \code{K}; restart 1's partition under
+#'   \code{search = "fixed"}): the components' summed REML criterion, each component a
+#'   weighted fit at its responsibilities, minimised over one shared vector.
+#'   \code{"scheduled"} starts from that same value and
 #'   re-selects every \code{sp_every} iterations \emph{after} the first. For parametric
 #'   (penalty-free) components the three modes coincide. Under \code{"auto"} /
 #'   \code{"scheduled"} each per-M-step REML search is \emph{warm-started} from the
@@ -503,10 +515,11 @@ circ_mix.control <- function(lambda = NULL,
   if (K == 1L) {
     st <- .circ_mix_em_once(formula, data, family, 1L, control, resp,
                             init_method = "kmeans", grp = grp, ...)
-    st$R <- 1L; st$restart_lls <- st$loglik; st$basin_hits <- 1L
+    st$R <- 1L; st$restart_lls <- st$loglik
+    st$restart_J <- .circ_mix_objective(st, lam); st$basin_hits <- 1L
   } else {
     st <- .circ_mix_restarts(formula, data, family, K, control, resp,
-                             control$restarts, grp = grp, ...)
+                             control$restarts, lam = lam, grp = grp, ...)
     st$R <- control$restarts
   }
   list(state = st, trace = NULL)
@@ -577,6 +590,7 @@ circ_mix.control <- function(lambda = NULL,
   }
   ## carry the init-K restart health onto the final state (the basin signal)
   state$R <- base$state$R; state$restart_lls <- base$state$restart_lls
+  state$restart_J <- base$state$restart_J
   state$basin_hits <- base$state$basin_hits
   list(state = state, trace = if (length(trace)) do.call(rbind, trace) else NULL)
 }
@@ -614,8 +628,9 @@ circ_mix.control <- function(lambda = NULL,
                                cx$resp, init_method = im, grp = cx$grp, ...), error = function(e) NULL) }
   fits <- Filter(Negate(is.null), c(list(warm), .circ_mix_lapply(seq_len(R), one, cx$control$cores)))
   if (!length(fits)) return(NULL)
-  best <- fits[[which.max(vapply(fits, `[[`, numeric(1), "loglik"))]]
-  list(move = move, state = best, J = .circ_mix_objective(best, cx$lam))
+  Js <- vapply(fits, .circ_mix_objective, numeric(1), lambda = cx$lam)
+  i_best <- which.min(Js)
+  list(move = move, state = fits[[i_best]], J = Js[i_best])
 }
 
 ## the split residual feature for a component: per response, the wrapped angular
@@ -746,17 +761,82 @@ circ_mix.control <- function(lambda = NULL,
 .circ_mix_resp_circular <- function(family)
   !is.null(family$param_names) && !isFALSE(family$response_circular)
 
-## the pooled smoothing parameters for penalty = "fixed": fit the component spec
-## ONCE on all the data with unit weights (a single circ_gam, or the product of
-## them for a joint spec) and read its REML-selected sp. That value is shared
-## across the K components and held fixed for the whole EM, so the penalty never
-## moves -- the deterministic, monotone "select lambda once (pooled single-
-## component fit)" choice. Returns a numeric vector (single) or a per-factor list
+## the REML-selected smoothing parameters of ONE component fitted to all the data
+## with unit weights (a single circ_gam, or the product of them for a joint spec):
+## the layout and the starting point of .circ_mix_tied_sp()'s search, and its
+## answer when K = 1. Returns a numeric vector (single) or a per-factor list
 ## (product), the shape .circ_mix_fit_component()'s `sp` consumes.
 .circ_mix_pooled_sp <- function(formula, data, family, ...) {
   cp <- .circ_mix_fit_component(formula, data, family,
                                weights = rep(1, nrow(data)), ...)
   cmp_sp(cp)
+}
+
+## bounds on log sp for .circ_mix_tied_sp()'s search: mgcv scales each penalty to
+## its term's design, so e^-15 leaves a smooth effectively unpenalised and e^15
+## shrinks it to its null space
+.CIRC_MIX_TIED_LOGSP <- c(-15, 15)
+
+## the smoothing parameters penalty = "fixed" holds (and "scheduled" starts from):
+## one vector, tied across the K components, minimising the components' summed
+## REML criterion at the initial partition. The partition is control$init at K
+## from restart 1's seed -- the first restart seed, drawn here with the stream put
+## back after, so the restarts' own draws are untouched. Each component is scored
+## as its M-step would fit it: a weighted fit at its responsibilities with sp held,
+## and the criterion is summed over the components. The search runs on log sp by
+## bounded Brent (optimize), cyclically over the coordinates when there are several
+## (a joint spec's per-factor vectors are concatenated), starting from
+## .circ_mix_pooled_sp(). A single fit on all the data answers a different
+## question, how smooth the pooled response is: on two crossing curves its REML
+## smooths the components nearly straight, where the tied optimum asks how smooth
+## the components are under the one constraint the mode imposes, a shared penalty.
+.circ_mix_tied_sp <- function(formula, data, family, K, control, grp, ...) {
+  pooled <- .circ_mix_pooled_sp(formula, data, family, ...)
+  parts <- if (is.list(pooled)) pooled else list(pooled)
+  sizes <- vapply(parts, length, integer(1))
+  if (K < 2L || sum(sizes) == 0L) return(pooled)
+  lo <- .CIRC_MIX_TIED_LOGSP[1L]; hi <- .CIRC_MIX_TIED_LOGSP[2L]
+  x <- log(pmin(pmax(unlist(parts), exp(lo)), exp(hi)))
+  ends <- cumsum(sizes)
+  unflatten <- function(xv) {
+    sp <- exp(xv)
+    out <- lapply(seq_along(sizes), function(i)
+      if (sizes[i]) sp[(ends[i] - sizes[i] + 1L):ends[i]] else numeric(0))
+    if (is.list(pooled)) out else out[[1L]]
+  }
+  if (!exists(".Random.seed", envir = .GlobalEnv)) stats::runif(1)
+  state <- get(".Random.seed", envir = .GlobalEnv)
+  set.seed(sample.int(.Machine$integer.max, 1L))
+  feat <- .circ_mix_init_features(formula, data, family, grp)
+  g <- .circ_mix_init_gamma(control$init, feat, K, nrow(feat$x))
+  assign(".Random.seed", state, envir = .GlobalEnv)
+  wts <- lapply(seq_len(K), function(k) pmax(g[grp, k], control$wfloor))
+  score <- function(xv) {
+    sp <- unflatten(xv)
+    tot <- 0
+    for (wk in wts) {
+      cp <- tryCatch(.circ_mix_fit_component(formula, data, family, weights = wk,
+                                             sp = sp, ...),
+                     error = function(e) NULL)   # indefinite at this sp: never the optimum
+      if (is.null(cp)) return(Inf)
+      fits <- if (inherits(cp, "circ_mix_product")) cp$fits else list(cp$fit)
+      tot <- tot + sum(vapply(fits, function(f) as.numeric(f$gcv.ubre), numeric(1)))
+    }
+    if (is.finite(tot)) tot else Inf
+  }
+  for (sweep in 1:3) {
+    moved <- 0
+    for (j in seq_along(x)) {
+      r <- stats::optimize(function(t) { xt <- x; xt[j] <- t; score(xt) },
+                           c(lo, hi), tol = 0.05)
+      if (is.finite(r$objective)) {
+        moved <- max(moved, abs(r$minimum - x[j]))
+        x[j] <- r$minimum
+      }
+    }
+    if (length(x) == 1L || moved < 0.1) break
+  }
+  unflatten(x)
 }
 
 ## aggregate a per-ROW feature matrix to per-UNIT means (identity when each row is
@@ -829,12 +909,17 @@ circ_mix.control <- function(lambda = NULL,
   out
 }
 
-## ---- random-restart wrapper: keep the largest-loglik run (P1) ----------------
-## Restart 1 uses control$init (kmeans by default -- a strong, separated start);
-## later restarts are random, for basin diversity. The R runs are the
-## embarrassingly-parallel work -- independent and identical whether run serially
-## or across `control$cores` forked workers. The best (largest-loglik) run is kept.
-.circ_mix_restarts <- function(formula, data, family, K, control, resp, R, ...) {
+## ---- random-restart wrapper: keep the run with the smallest J (P1) ----------
+## J (.circ_mix_objective, the BIC at the default lam) is the comparator that also
+## chooses K. A smooth component's log-likelihood grows with the wiggle it spends,
+## so ranking restarts on the log-likelihood alone would let a run win on
+## flexibility that J then charges for; for parametric components the edf is the
+## same in every run and the two rankings coincide. Restart 1 uses control$init
+## (kmeans by default -- a strong, separated start); later restarts are random,
+## for basin diversity. The R runs are the embarrassingly-parallel work --
+## independent and identical whether run serially or across `control$cores`
+## forked workers.
+.circ_mix_restarts <- function(formula, data, family, K, control, resp, R, lam, ...) {
   fits <- .circ_mix_parallel_seeded(R, function(r) {
     init_r <- if (r == 1L) control$init else "random"
     tryCatch(
@@ -846,11 +931,17 @@ circ_mix.control <- function(lambda = NULL,
         NULL })
   }, control$cores)
   lls  <- vapply(fits, function(f) if (is.null(f)) NA_real_ else f$loglik, numeric(1))
+  Js   <- vapply(fits, function(f) if (is.null(f)) NA_real_ else
+                   .circ_mix_objective(f, lam), numeric(1))
   ok   <- which(!vapply(fits, is.null, logical(1)))
   if (!length(ok)) stop("all ", R, " restarts failed for K = ", K, ".")
-  best <- fits[[ ok[which.max(lls[ok])] ]]
+  i_best <- ok[which.min(Js[ok])]
+  best <- fits[[i_best]]
   best$restart_lls <- lls
-  best$basin_hits  <- sum(abs(lls - best$loglik) < 1e-3, na.rm = TRUE)
+  best$restart_J   <- Js
+  ## a hit is a run within 1e-3 nats of log-likelihood of the kept one, on J's
+  ## -2 loglik scale
+  best$basin_hits  <- sum(abs(Js - Js[i_best]) < 2e-3, na.rm = TRUE)
   best
 }
 
@@ -900,10 +991,10 @@ circ_mix.control <- function(lambda = NULL,
                                                     # (mgcv in.out), unchanged optimum
   ## per-component smoothing parameters held between re-selections:
   ##   "auto"      -> NULL every iter (REML re-selects each M-step; non-monotone)
-  ##   "fixed"     -> control$sp (a pooled pilot's sp), never moves -> monotone
-  ##   "scheduled" -> START at the pooled pilot's sp (like "fixed"), then re-select
+  ##   "fixed"     -> control$sp (the tied pilot's sp), never moves -> monotone
+  ##   "scheduled" -> START at the tied pilot's sp (like "fixed"), then re-select
   ##                  every sp_every iters AFTER the first -- so the early, diffuse
-  ##                  responsibilities use the stable pooled sp (no over-flexing),
+  ##                  responsibilities use the stable tied sp (no over-flexing),
   ##                  and sp only re-adapts once the partition has settled.
   sp_k <- rep(list(if (penalty %in% c("fixed", "scheduled")) control$sp else NULL), K)
   pi <- colMeans(g)
@@ -1249,7 +1340,7 @@ cmp_predict <- function(cp, newdata, type = "response") {
 
 ## the fitted smoothing parameters -- a numeric vector for a single component, a
 ## per-factor list for a product. The shape .circ_mix_fit_component()'s `sp`
-## consumes: penalty = "fixed" reads it from a pooled pilot fit and holds it,
+## consumes: penalty = "fixed" holds the tied pilot's (.circ_mix_tied_sp),
 ## penalty = "scheduled" captures it on each re-selection to hold between. A
 ## parametric factor has none (length-0), which fit_component passes as NULL.
 cmp_sp <- function(cp) {

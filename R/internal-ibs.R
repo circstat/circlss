@@ -154,7 +154,7 @@
 ## interior where the vectorized form is used directly.
 .ibs_log_c_numeric <- function(k, l, grid_size) {
   log_int <- .ibs_kernel_log_integral(k, l, grid_size)
-  log_mult <- log(2.0 * pi) + log(besselI(k, 0, expon.scaled = TRUE)) + k
+  log_mult <- log(2.0 * pi) + log(.besselIe(k, 0)) + k
   log_t1 <- log1p(l) + log_mult
   log_t2 <- if (abs(l) <= .IBS_LMBDA_TOL) -Inf else log(2.0 * abs(l)) + log_int
   m <- max(log_t1, log_t2)
@@ -170,8 +170,8 @@
   l <- lmbd
   if (k <= .IBS_KAPPA_TOL) return(-log(2.0 * pi))
   if (abs(l - 1.0) <= .IBS_LMBDA_TOL) {
-    log_mult <- log(2.0 * pi) + log(besselI(k, 0, expon.scaled = TRUE)) + k
-    A1 <- besselI(k, 1, expon.scaled = TRUE) / besselI(k, 0, expon.scaled = TRUE)
+    log_mult <- log(2.0 * pi) + log(.besselIe(k, 0)) + k
+    A1 <- .besselIe(k, 1) / .besselIe(k, 0)
     K <- 1.0 - A1
     if (!is.finite(K) || K <= 0.0)
       return(.ibs_log_c_numeric(k, l, .IBS_NUMERIC_GRID * 2L))
@@ -202,7 +202,7 @@
   max_log <- apply(log_kernel, 1L, max)
   weighted_sum <- drop(exp(log_kernel - max_log) %*% w)
   log_int <- log(2.0 * pi / grid_size) + max_log + log(weighted_sum)
-  log_mult <- log(2.0 * pi) + log(besselI(kf, 0, expon.scaled = TRUE)) + kf
+  log_mult <- log(2.0 * pi) + log(.besselIe(kf, 0)) + kf
   log_t1 <- log1p(lf) + log_mult
   log_t2 <- log(2.0 * abs(lf)) + log_int          # -Inf at lambda = 0 -> term 0
   m <- pmax(log_t1, log_t2)

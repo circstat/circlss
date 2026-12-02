@@ -199,7 +199,7 @@ ibslss <- function(link = list("tanhalf", "log", "tanh", "tanh")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * besselI(kappa0, 0, expon.scaled = TRUE)))
+                     log(2 * pi * .besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .ibslss.dev[1]

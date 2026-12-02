@@ -109,9 +109,9 @@ vmlss <- function(link = list("tanhalf", "log")) {
         if (Rbar < 0.85) -0.4 + 1.39 * Rbar + 0.43 / (1 - Rbar) else
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       dev <- sum(2 * kah * (1 - cos(object$y - muh)))
-      lsat <- sum(-log(2 * pi * besselI(kah, 0, expon.scaled = TRUE)))
+      lsat <- sum(-log(2 * pi * .besselIe(kah, 0)))
       lnull <- sum(kappa0 * (cos(object$y - mu0) - 1) -
-                     log(2 * pi * besselI(kappa0, 0, expon.scaled = TRUE)))
+                     log(2 * pi * .besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .vmlss.dev[1]
@@ -146,7 +146,7 @@ vmlss <- function(link = list("tanhalf", "log")) {
     ## scaled-Bessel log density: kappa*(cos d - 1) - log(2*pi*i0e(kappa)),
     ## finite at every kappa (the naive kappa*cos d - log(2*pi*I0) pair
     ## overflows from kappa ~ 713)
-    l0 <- kappa * (cosd - 1) - log(2 * pi * besselI(kappa, 0, expon.scaled = TRUE))
+    l0 <- kappa * (cosd - 1) - log(2 * pi * .besselIe(kappa, 0))
     l <- sum(wt * l0)
     ## size-aware MAP degeneracy penalty (circ_mix M-step only; map_lambda is NULL
     ## for a standalone circ_gam, so this is inert there). Pulls kappa toward 0;

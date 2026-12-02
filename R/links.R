@@ -1,5 +1,9 @@
 ## Fisher-Lee tan-half link for a circular location parameter:
-##   eta = g(mu) = tan(mu/2),  mu = g^{-1}(eta) = 2*atan(eta) in (-pi, pi).
+##   eta = g(mu) = tan(mu/2) + c,  mu = g^{-1}(eta) = 2*atan(eta - c) in (-pi, pi),
+## with the eta origin c = `origin`; c = 0 is the classical link. The origin
+## moves only the linear predictor's value at mu = 0: mu, the likelihood and every
+## derivative with respect to mu are the classical link's. circ_gam() uses it when
+## it centres a response (see .CENTER_ETA_ORIGIN in circ_gam.R).
 ## Derivative conventions are
 ## mgcv's: mu.eta is d mu / d eta as a function of eta; d2link, d3link and
 ## d4link are the 2nd-4th derivatives of the link g with respect to mu, as
@@ -8,12 +12,14 @@
 ##   g''' = (1+t^2)(1+3t^2)/4,   g'''' = t(1+t^2)(2+3t^2)/2.
 ## The antipode mu = pi (mod 2pi) is the one singularity: unrepresentable
 ## under this link, the standard Fisher-Lee caveat.
-tanhalf.link <- function() {
+tanhalf.link <- function(origin = 0) {
+  force(origin)
   list(
     link = "tanhalf",
-    linkfun = function(mu) tan(0.5 * mu),
-    linkinv = function(eta) 2 * atan(eta),
-    mu.eta = function(eta) 2 / (1 + eta * eta),
+    origin = origin,
+    linkfun = function(mu) tan(0.5 * mu) + origin,
+    linkinv = function(eta) 2 * atan(eta - origin),
+    mu.eta = function(eta) 2 / (1 + (eta - origin)^2),
     d2link = function(mu) {
       t <- tan(0.5 * mu)
       0.5 * t * (1 + t * t)

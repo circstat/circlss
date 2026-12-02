@@ -47,6 +47,26 @@ test_that(".circ_pvonmises is a valid von Mises CDF in the residual frame", {
   expect_length(pvm(c(0, 1, 2), c(0, 0, 0), c(1, 2, 3)), 3L)
 })
 
+test_that(".circ_pvonmises is exact at high concentration", {
+  pvm <- circlss:::.circ_pvonmises
+  ## quadrature of exp(-2 kappa sin^2(t/2)), free of the cos t - 1 cancellation
+  ref <- function(d, k) integrate(function(t) exp(-2 * k * sin(t / 2)^2), -pi, d,
+                                  rel.tol = 1e-13, subdivisions = 1000L)$value /
+    (2 * pi * circlss:::.besselIe(k, 0))
+  for (k in c(20, 49.9, 50, 300, 1e3, 1e5)) {
+    sd <- 1 / sqrt(k)
+    for (d in sd * c(-3, -1, 0.5, 2))
+      expect_lt(abs(pvm(d, 0, k) - ref(d, k)), 1e-13)
+  }
+  ## F(-2 sd) at kappa = 1e4 (a series cut at j = 60 gives 0.164)
+  expect_equal(pvm(-0.02, 0, 1e4), 0.022753, tolerance = 1e-4)
+  ## continuous at the series/expansion switch
+  g <- seq(-3, 3, length.out = 61)
+  expect_equal(pvm(g, 0, 50), pvm(g, 0, 50 * (1 - 1e-15)), tolerance = 1e-13)
+  expect_length(pvm(numeric(0), 0, 2), 0L)
+  expect_true(is.na(pvm(0.3, 0, NA_real_)))
+})
+
 test_that(".circ_quantile_resid uses the analytic CDF, clamps, and maps to normal", {
   parts <- list(cdf = function() c(0, 0.3, 0.7, 1), simulate = NULL,
                 n = 4L, response_circular = TRUE, family_label = "test")

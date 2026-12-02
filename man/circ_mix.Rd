@@ -137,12 +137,16 @@ objective \eqn{J}; \code{NULL} uses \code{log(n_units)}, making \eqn{J} the BIC.
 penalised (smooth) terms. \code{"auto"} (default) lets REML select them every M-step,
 so each component gets its own automatically-chosen smoothness -- the usual GAM
 behaviour; the trade-off is that the moving penalty makes the EM non-monotone for
-smooth components. \code{"fixed"} selects a single smoothness \emph{once}, from a
-pooled single-component pilot fit on all the data, and holds it for every component
-and iteration -- an opt-in for speed (no per-M-step REML search), a monotone EM, or
-robustness when \code{"auto"}'s per-component adaptivity lets a component over-flex
-and absorb a neighbouring cluster; the cost is one shared smoothness rather than a
-per-component one. \code{"scheduled"} starts from that same pooled value and
+smooth components. \code{"fixed"} selects a single smoothness \emph{once} and
+holds it for every component and iteration -- an opt-in for speed (no per-M-step
+REML search), a monotone EM, or robustness when \code{"auto"}'s per-component
+adaptivity lets a component over-flex and absorb a neighbouring cluster; the cost
+is one shared smoothness rather than a per-component one. That smoothness is the
+REML optimum with the smoothing parameters tied across the components at the
+initial partition (\code{init} at \code{K}; restart 1's partition under
+\code{search = "fixed"}): the components' summed REML criterion, each component a
+weighted fit at its responsibilities, minimised over one shared vector.
+\code{"scheduled"} starts from that same value and
 re-selects every \code{sp_every} iterations \emph{after} the first. For parametric
 (penalty-free) components the three modes coincide. Under \code{"auto"} /
 \code{"scheduled"} each per-M-step REML search is \emph{warm-started} from the
@@ -169,8 +173,8 @@ the same smoothness; for the \code{available.derivs = 0} families it is already
 \item{sp_every}{Under \code{penalty = "scheduled"}, the number of EM iterations
 between REML re-selections of the smoothing parameters (held fixed in between).}
 
-\item{restarts}{Number of random-restart EM runs; the largest-log-likelihood
-run is kept.}
+\item{restarts}{Number of random-restart EM runs; the run with the smallest
+objective \eqn{J} (the BIC at the default \code{lambda}) is kept.}
 
 \item{init}{Initialisation of the responsibilities: \code{"kmeans"} (default;
 restart 1 seeds by clustering the response -- circular k-means
@@ -268,7 +272,8 @@ recorded log-likelihood path of the selected run.}
 moves (\code{move}, \code{K_from}, \code{K_to}, \code{J_from}, \code{J_to}); for
 \code{"grid"}, the \code{K}-by-\code{K} sweep (\code{loglik}, \code{df},
 \code{bic}, \code{J}); \code{NULL} for \code{"fixed"}.}
-\item{restarts}{the per-restart log-likelihoods and the basin-hit count.}
+\item{restarts}{the per-restart log-likelihoods \code{lls} and objectives
+\code{J} (the kept run has the smallest \eqn{J}), and the basin-hit count.}
 Methods provided: \code{print}, \code{summary}, \code{predict}, \code{coef},
 \code{logLik} (so \code{AIC}/\code{BIC} work), and \code{\link{plot.circ_mix}}.
 }
@@ -288,7 +293,11 @@ entirely by \code{family}.
 that records the observed-data mixture log-likelihood and updates the
 responsibilities. For parametric (penalty-free) components the EM is monotone.
 The fit is repeated from \code{restarts} random responsibility seeds and the
-largest-log-likelihood run is kept; \code{$restarts$basin_hits} reports how many
+run with the smallest objective \eqn{J = -2 \log L + \lambda\,df} is kept (the
+comparator that also chooses \code{K}, the BIC by default), so a run that buys
+likelihood with wiggle pays for the degrees of freedom it spent; for parametric
+components every run has the same \eqn{df} and this is the
+largest-log-likelihood run. \code{$restarts$basin_hits} reports how many
 restarts reached it (a health signal). For parametric components, and for smooth
 components under \code{penalty = "fixed"}, the EM is monotone and a non-monotone
 step is warned about; under \code{penalty = "auto"} a moving smoothing penalty
@@ -341,8 +350,8 @@ smoothing parameters, handled by \code{control$penalty} -- \code{"auto"} (defaul
 selects them by REML per component (automatic smoothness, the GAM way; the
 per-iteration search is warm-started across iterations and driven by the extended
 Fellner--Schall optimiser by default, so it stays cheap -- see \code{optimizer}),
-\code{"fixed"} freezes one pooled value (faster and monotone, and a guard against a
-component over-flexing to absorb another cluster). Their degrees of freedom enter the BIC as the \emph{effective}
+\code{"fixed"} freezes one value shared by the components (faster and monotone,
+and a guard against a component over-flexing to absorb another cluster). Their degrees of freedom enter the BIC as the \emph{effective}
 \code{sum(edf)}, which mgcv reports at the fixed or selected smoothing parameters,
 so the criterion stays well defined under regularisation. \code{assign = "hard"}
 switches the E-step to classification EM (CEM); with \code{group = ~ id} it

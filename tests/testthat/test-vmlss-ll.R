@@ -67,3 +67,22 @@ test_that("logpdf matches the closed form on the stable branch", {
   l0_naive <- kappa * cos(y - mu) - log(2 * pi * besselI(kappa, 0))
   expect_equal(l0, l0_naive, tolerance = 1e-12)
 })
+
+test_that("ll is finite and exact past R's scaled-Bessel cutoff (kappa > 1e5)", {
+  fam <- vmlss()
+  y <- c(0.001, -0.002, 0.0005)
+  X <- matrix(1, 3, 2)
+  attr(X, "lpi") <- list(1, 2)
+  mu0 <- fam$linfo[[1]]$linkfun(0)
+  ## log kappa = 34: a Newton trial step taken by a real fit (pooled
+  ## two-curve data at small sp), where besselI(expon.scaled) is 0
+  for (lk in c(log(2e5), log(1e6), 34)) {
+    k <- exp(lk)
+    r <- fam$ll(y, X, c(mu0, lk), wt = 1, family = fam, deriv = 1)
+    ## -log(2 pi I0e(k)) = log(k / (2 pi)) / 2 - log(1 + 1/(8k) + 9/(128k^2) + ...)
+    expect_equal(r$l, sum(k * (cos(y) - 1) + 0.5 * log(k / (2 * pi)) -
+                            log1p(1 / (8 * k) + 9 / (128 * k^2))),
+                 tolerance = 1e-12)
+    expect_true(all(is.finite(r$lb)) && all(is.finite(r$lbb)))
+  }
+})

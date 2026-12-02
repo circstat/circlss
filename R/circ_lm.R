@@ -396,12 +396,11 @@ circ_lm <- function(formula, data, type = c("cl", "cc", "lc"),
   X1 <- cbind(1, X)
   linkinv <- function(eta) 2 * atan(eta)
   mu_eta  <- function(eta) 2 / (1 + eta^2)
-  log_i0  <- function(k) k + log(besselI(k, 0, expon.scaled = TRUE))
-  ## kappa = exp(eta), capped where the scaled Bessel ratio stays finite:
-  ## besselI(., expon.scaled) underflows to 0 (=> A1, log_i0 -> NaN) near
-  ## kappa ~ 2e5, so hold eta <= 11 (kappa <~ 6e4). Real fits stay far below this;
-  ## the cap only fences a divergent IRLS step (e.g. from a poor user-supplied init).
-  kappa_of <- function(eta) exp(pmin(pmax(eta, -50), 11))
+  log_i0  <- function(k) k + log(.besselIe(k, 0))
+  ## kappa = exp(eta) with eta clipped to [-50, 50], as pycircstat2's
+  ## CLRegression clips it. Real fits stay far inside; the clip only fences a
+  ## divergent IRLS step (e.g. from a poor user-supplied init).
+  kappa_of <- function(eta) exp(pmin(pmax(eta, -50), 50))
   ## a singular weighted design (a divergent step from a poor init) must not
   ## crash the fit: signal it with NA so the loop bails and reports non-convergence.
   safe_solve <- function(A, b) tryCatch(as.vector(solve(A, b)),

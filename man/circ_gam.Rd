@@ -72,9 +72,17 @@ applies.}
 the other tan-link families; never \code{pnlss}, which has no wall), rotate
 the response to a frame whose origin is its circular mean before fitting,
 then report all directions back in the original frame. This runs every fit
-at \eqn{\eta \approx 0}, where \eqn{\mu = 2\,\mathrm{atan}(\eta)} is best
-conditioned and furthest from the unreachable antipode
-\eqn{\theta = \pi}. \code{TRUE} (default) chooses the reference
+at \eqn{\mu = 0}, where the tan-half link is best conditioned and furthest
+from the unreachable antipode \eqn{\theta = \pi}. A centred fit also moves
+the location's \eqn{\eta} origin to 1: its link is
+\eqn{\mu = 2\,\mathrm{atan}(\eta - 1)}, so the location intercept sits
+near 1, not 0, and \code{start} values are on that scale. \code{gam.fit5}
+caps each Newton step at a tenth of the coefficient norm; with the intercept
+at 0, an intercept-only fit started on the wrong side of
+\eqn{\log\kappa = 0} shrinks toward 0 and stops there, reported as
+converged. \eqn{\mu} and the likelihood are unchanged; \code{center =
+FALSE} keeps the classical \eqn{\eta = \tan(\mu/2)}. \code{TRUE}
+(default) chooses the reference
 automatically (the weighted circular mean); \code{FALSE} disables it; a
 numeric value sets the reference angle directly. Only response-scale
 directions (\code{predict(type = "response")}, \code{fitted},

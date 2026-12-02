@@ -169,7 +169,7 @@ jplss <- function(link = list("tanhalf", "log", "identity")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * besselI(kappa0, 0, expon.scaled = TRUE)))
+                     log(2 * pi * .besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .jplss.dev[1]
@@ -207,7 +207,7 @@ jplss <- function(link = list("tanhalf", "log", "identity")) {
     logc <- Q[, 1]
     vm <- (kappa >= .JP_KAPPA_TOL) & (abs(psi) < .JP_PSI_TOL)
     if (any(vm))
-      logc[vm] <- -(log(2 * pi * besselI(kappa[vm], 0, expon.scaled = TRUE)) +
+      logc[vm] <- -(log(2 * pi * .besselIe(kappa[vm], 0)) +
                       kappa[vm])
     h0 <- ts$h
     if (any(vm)) h0[vm] <- kappa[vm] * cos(d[vm])

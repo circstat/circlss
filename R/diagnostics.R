@@ -248,20 +248,69 @@ circ_resid <- function(object,
 
 ## von Mises distribution function with the origin at the antipode -pi, evaluated
 ## in the residual frame d = theta - mu wrapped to (-pi, pi]:
-##   F(d) = (d + pi)/(2*pi) + (1/pi) * sum_{j>=1} (I_j(kappa)/I_0(kappa)) sin(j d)/j
-## (the Fourier integral of the von Mises density). F(-pi) = 0, F(mu) = 1/2,
-## F(pi) = 1, so F(d) ~ U(0, 1) under the model -- the analytic PIT. The Bessel
-## ratio uses exponentially scaled besselI so it stays finite at large kappa.
-## Vectorised over theta, mu and kappa; kappa = 0 collapses to the circular
-## uniform. Matches circular::pvonmises (from = mu - pi) to machine precision.
+##   F(d) = int_{-pi}^{d} exp(kappa (cos t - 1)) dt / (2 pi I0e(kappa)).
+## F(-pi) = 0, F(mu) = 1/2, F(pi) = 1, so F(d) ~ U(0, 1) under the model -- the
+## analytic PIT. Vectorised over theta, mu and kappa; kappa = 0 collapses to the
+## circular uniform. Two evaluations, switching at .CIRC_PVM_SERIES_KAPPA_MAX, as
+## pycircstat2's _pvonmises does:
+## - kappa < 50, the Fourier series
+##     F(d) = (d + pi)/(2 pi) + (1/pi) sum_{j>=1} (I_j(kappa)/I_0(kappa)) sin(j d)/j,
+##   summed until the ratio falls below tol (at most jmax terms). It matches
+##   circular::pvonmises (from = mu - pi) to machine precision. Its ratios decay
+##   like exp(-j^2 / (2 kappa)): the last, I_60/I_0, is 4e-15 at kappa = 49.9
+##   and 1e-8 at kappa = 100.
+## - kappa >= 50, with z = 2 sqrt(kappa) sin(t/2) the integral is
+##     int exp(-z^2/2) (1 - z^2/(4 kappa))^(-1/2) dz / (2 pi I0e(kappa) sqrt(kappa));
+##   expanding the root gives F(d) = sum_m c_m (4 kappa)^-m G_m(Z) /
+##   sum_m c_m (4 kappa)^-m G_m(Inf), with Z = 2 sqrt(kappa) sin(d/2),
+##   c_m = choose(2m, m) / 4^m and G_m(Z) = int_{-Inf}^{Z} z^(2m) exp(-z^2/2) dz
+##   = (2m - 1) G_{m-1}(Z) - Z^(2m-1) exp(-Z^2/2), G_0 = sqrt(2 pi) pnorm(Z).
+##   Extending the lower limit to -Inf adds O(exp(-2 kappa)); at kappa = 50 the
+##   12th term is 1e-18 and the 20th 4e-25 of F.
+.CIRC_PVM_SERIES_KAPPA_MAX <- 50
+.CIRC_PVM_EXPANSION_TERMS <- 20L
 .circ_pvonmises <- function(theta, mu = 0, kappa = 1, jmax = 60L, tol = 1e-12) {
   d <- wrap(theta - mu)
+  if (!length(d) || !length(kappa)) return(numeric(0))
+  n <- max(length(d), length(kappa))
+  d <- rep_len(d, n)
+  kappa <- rep_len(as.numeric(kappa), n)
   out <- (d + pi) / (2 * pi)
-  i0 <- besselI(kappa, 0, expon.scaled = TRUE)
-  for (j in seq_len(jmax)) {
-    rj <- besselI(kappa, j, expon.scaled = TRUE) / i0
-    out <- out + rj * sin(j * d) / (j * pi)
-    if (max(abs(rj)) < tol) break
+  small <- !is.na(kappa) & kappa < .CIRC_PVM_SERIES_KAPPA_MAX
+  if (any(small)) {
+    ds <- d[small]
+    ks <- kappa[small]
+    o <- out[small]
+    i0 <- .besselIe(ks, 0)
+    for (j in seq_len(jmax)) {
+      rj <- .besselIe(ks, j) / i0
+      o <- o + rj * sin(j * ds) / (j * pi)
+      if (max(abs(rj)) < tol) break
+    }
+    out[small] <- o
+  }
+  large <- !small
+  if (any(large)) {
+    dl <- d[large]
+    kl <- kappa[large]
+    Z <- 2 * sqrt(kl) * sin(0.5 * dl)
+    G <- sqrt(2 * pi) * pnorm(Z)
+    Ginf <- rep(sqrt(2 * pi), length(G))
+    h <- Z * exp(-0.5 * Z * Z)            # Z^(2m-1) exp(-Z^2/2), m = 1
+    cm <- rep(1, length(G))
+    w <- rep(1, length(G))
+    num <- G
+    den <- Ginf
+    for (m in seq_len(.CIRC_PVM_EXPANSION_TERMS)) {
+      G <- (2 * m - 1) * G - h
+      Ginf <- (2 * m - 1) * Ginf
+      h <- h * Z * Z
+      cm <- cm * (2 * m - 1) / (2 * m)
+      w <- w / (4 * kl)
+      num <- num + cm * w * G
+      den <- den + cm * w * Ginf
+    }
+    out[large] <- num / den
   }
   pmin(pmax(out, 0), 1)
 }

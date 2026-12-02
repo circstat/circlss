@@ -13,6 +13,11 @@ test_that("A1inv inverts A1 to machine precision and handles the edges", {
   expect_identical(circlss:::A1inv(0), 0)
   expect_identical(circlss:::A1inv(1), Inf)
   expect_identical(circlss:::A1inv(-0.3), 0)   # clamped to [0, 1]
+  # past R's scaled-Bessel cutoff (kappa > 1e5), where a besselI ratio is 0/0,
+  # which makes A1 NaN and resets the Newton step to 0
+  for (R in c(1 - 1e-5, 1 - 1e-7))
+    expect_equal(circlss:::A1(circlss:::A1inv(R)), R, tolerance = 1e-15)
+  expect_equal(circlss:::A1inv(1 - 1e-7), 5e6, tolerance = 1e-6)
 })
 
 test_that("type accepts hyphenated and cased spellings, rejects unknown", {

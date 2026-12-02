@@ -251,7 +251,8 @@ cartlss <- function(link = list("tanhalf", "log")) {
                     !is.null(offset[[1]])) offset[[1]] else 0
         shat <- drop(Xmu %*% pls(Xmu, Emu, sin(y)))
         chat <- drop(Xmu %*% pls(Xmu, Emu, cos(y)))
-        eta_mu <- pmax(pmin(tan(0.5 * atan2(shat, chat)), 1e3), -1e3) - off1
+        eta_mu <- pmax(pmin(family$linfo[[1]]$linkfun(atan2(shat, chat)), 1e3),
+                       -1e3) - off1
         eta_mu[!is.finite(eta_mu)] <- 0
         st[jj[[1]]] <- pls(Xmu, Emu, eta_mu)
         ## concentration: constant moment start through the log link
