@@ -109,16 +109,24 @@ print(x, ...)
   tan-link families; never `pnlss`, which has no wall), rotate the
   response to a frame whose origin is its circular mean before fitting,
   then report all directions back in the original frame. This runs every
-  fit at \\\eta \approx 0\\, where \\\mu = 2\\\mathrm{atan}(\eta)\\ is
-  best conditioned and furthest from the unreachable antipode \\\theta =
-  \pi\\. `TRUE` (default) chooses the reference automatically (the
-  weighted circular mean); `FALSE` disables it; a numeric value sets the
-  reference angle directly. Only response-scale directions
-  (`predict(type = "response")`, `fitted`, `plot`) are rotated back;
-  link-scale output (`coef`, `predict(type = "link")`) stays in the
-  centred frame, so read fitted directions off the response scale, never
-  off `coef`. The applied rotation is stored in `fit$circ_center`. A
-  mean that must *wind* across the wall cannot be centred away – use
+  fit at \\\mu = 0\\, where the tan-half link is best conditioned and
+  furthest from the unreachable antipode \\\theta = \pi\\. A centred fit
+  also moves the location's \\\eta\\ origin to 1: its link is \\\mu =
+  2\\\mathrm{atan}(\eta - 1)\\, so the location intercept sits near 1,
+  not 0, and `start` values are on that scale. `gam.fit5` caps each
+  Newton step at a tenth of the coefficient norm; with the intercept at
+  0, an intercept-only fit started on the wrong side of \\\log\kappa =
+  0\\ shrinks toward 0 and stops there, reported as converged. \\\mu\\
+  and the likelihood are unchanged; `center = FALSE` keeps the classical
+  \\\eta = \tan(\mu/2)\\. `TRUE` (default) chooses the reference
+  automatically (the weighted circular mean); `FALSE` disables it; a
+  numeric value sets the reference angle directly. Only response-scale
+  directions (`predict(type = "response")`, `fitted`, `plot`) are
+  rotated back; link-scale output (`coef`, `predict(type = "link")`)
+  stays in the centred frame, so read fitted directions off the response
+  scale, never off `coef`. The applied rotation is stored in
+  `fit$circ_center`. A mean that must *wind* across the wall cannot be
+  centred away – use
   [`pnlss`](https://circstat.github.io/circlss/reference/pnlss.md)
   there.
 
