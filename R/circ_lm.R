@@ -584,12 +584,12 @@ circ_lm <- function(formula, data, type = c("cl", "cc", "lc"),
   out <- numeric(n)
   for (i in seq_len(n)) {
     k <- kappa[i]
-    if (k < 1e-8) { out[i] <- runif(1, -pi, pi) + mu[i]; next }
+    if (k < 1e-8) { out[i] <- stats::runif(1, -pi, pi) + mu[i]; next }
     a <- 1 + sqrt(1 + 4 * k * k); b <- (a - sqrt(2 * a)) / (2 * k); r <- (1 + b * b) / (2 * b)
     repeat {
-      z <- cos(pi * runif(1)); f <- (1 + r * z) / (r + z); cc <- k * (r - f); u <- runif(1)
+      z <- cos(pi * stats::runif(1)); f <- (1 + r * z) / (r + z); cc <- k * (r - f); u <- stats::runif(1)
       if (cc * (2 - cc) - u > 0 || log(cc / u) + 1 - cc >= 0) {
-        out[i] <- sign(runif(1) - 0.5) * acos(max(min(f, 1), -1)) + mu[i]; break
+        out[i] <- sign(stats::runif(1) - 0.5) * acos(max(min(f, 1), -1)) + mu[i]; break
       }
     }
   }

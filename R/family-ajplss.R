@@ -186,6 +186,7 @@ ajplss <- function(link = list("tanhalf", "log", "identity", "tanh")) {
       st <- getFromNamespace(".jp_score_terms", "circlss")
       lcv <- getFromNamespace(".jp_log_c_asym_vec", "circlss")
       lsatf <- getFromNamespace(".ajp_lsat", "circlss")
+      besselIe <- getFromNamespace(".besselIe", "circlss")
       xi <- object$fitted[, 1]
       kappa <- object$fitted[, 2]
       psi <- object$fitted[, 3]
@@ -207,7 +208,7 @@ ajplss <- function(link = list("tanhalf", "log", "identity", "tanh")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * .besselIe(kappa0, 0)))
+                     log(2 * pi * besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .ajplss.dev[1]

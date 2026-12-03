@@ -97,8 +97,10 @@ vmlss <- function(link = list("tanhalf", "log")) {
     ## so summary.gam's "deviance explained" is the fraction of the
     ## saturated-vs-null log-likelihood gap closed by the model, in [0, 1].
     ## Evaluated inside mgcv's frames: all work happens in local() so no
-    ## host variable is clobbered.
+    ## host variable is clobbered, and the unexported Bessel helper, off
+    ## circlss's search path there, is fetched by name.
     .vmlss.dev <- local({
+      besselIe <- getFromNamespace(".besselIe", "circlss")
       muh <- object$fitted[, 1]
       kah <- object$fitted[, 2]
       sy <- mean(sin(object$y))
@@ -109,9 +111,9 @@ vmlss <- function(link = list("tanhalf", "log")) {
         if (Rbar < 0.85) -0.4 + 1.39 * Rbar + 0.43 / (1 - Rbar) else
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       dev <- sum(2 * kah * (1 - cos(object$y - muh)))
-      lsat <- sum(-log(2 * pi * .besselIe(kah, 0)))
+      lsat <- sum(-log(2 * pi * besselIe(kah, 0)))
       lnull <- sum(kappa0 * (cos(object$y - mu0) - 1) -
-                     log(2 * pi * .besselIe(kappa0, 0)))
+                     log(2 * pi * besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .vmlss.dev[1]

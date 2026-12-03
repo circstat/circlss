@@ -149,11 +149,13 @@ jplss <- function(link = list("tanhalf", "log", "identity")) {
     ## per-obs peak log-density kappa + log c at the fitted kappa, psi). The
     ## deviance itself is normalizer-free, 2*(kappa - h); the null (constant
     ## von Mises MLE, the psi -> 0 baseline) needs the fitted normalizer, one
-    ## quadrature pass via the internal helpers (fetched by name, as ll runs in
-    ## mgcv's frame). All work in local() so mgcv's frames stay intact.
+    ## quadrature pass via the internal helpers (fetched by name, as postproc
+    ## is eval()'d in mgcv's frame). All work in local() so mgcv's frames stay
+    ## intact.
     .jplss.dev <- local({
       st <- getFromNamespace(".jp_score_terms", "circlss")
       lcv <- getFromNamespace(".jp_logc_vec", "circlss")
+      besselIe <- getFromNamespace(".besselIe", "circlss")
       mu <- object$fitted[, 1]
       kappa <- object$fitted[, 2]
       psi <- object$fitted[, 3]
@@ -169,7 +171,7 @@ jplss <- function(link = list("tanhalf", "log", "identity")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * .besselIe(kappa0, 0)))
+                     log(2 * pi * besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .jplss.dev[1]

@@ -177,11 +177,12 @@ ibslss <- function(link = list("tanhalf", "log", "tanh", "tanh")) {
     ## deviance itself is normalizer-free, 2*kappa*(1 - cos A); the null
     ## (constant von Mises MLE, the nu -> 0, lambda -> 0 baseline) needs the
     ## fitted normalizer, one grid pass via the internal helpers (fetched by
-    ## name, as ll runs in mgcv's frame). All work in local() so mgcv's frames
-    ## stay intact.
+    ## name, as postproc is eval()'d in mgcv's frame). All work in local() so
+    ## mgcv's frames stay intact.
     .ibslss.dev <- local({
       lcv <- getFromNamespace(".ibs_log_c_vec", "circlss")
       warpf <- getFromNamespace(".ibs_warp_vec", "circlss")
+      besselIe <- getFromNamespace(".besselIe", "circlss")
       xi <- object$fitted[, 1]
       kappa <- object$fitted[, 2]
       nu <- object$fitted[, 3]
@@ -199,7 +200,7 @@ ibslss <- function(link = list("tanhalf", "log", "tanh", "tanh")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * .besselIe(kappa0, 0)))
+                     log(2 * pi * besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .ibslss.dev[1]

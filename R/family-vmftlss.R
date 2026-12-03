@@ -145,11 +145,12 @@ vmftlss <- function(link = list("tanhalf", "log", "tanh")) {
     ## per-obs peak log-density kappa + log c at the fitted kappa, nu). The
     ## deviance itself is normalizer-free, 2*kappa*(1 - cos B); the null
     ## (constant von Mises MLE, the nu -> 0 baseline) needs the fitted
-    ## normalizer, one trapezoid pass via the internal helper (fetched by name,
-    ## as ll runs in mgcv's frame). All work in local() so mgcv's frames stay
-    ## intact.
+    ## normalizer, one trapezoid pass via the internal helpers (fetched by name,
+    ## as postproc is eval()'d in mgcv's frame). All work in local() so mgcv's
+    ## frames stay intact.
     .vmftlss.dev <- local({
       lcv <- getFromNamespace(".vmft_log_c_vec", "circlss")
+      besselIe <- getFromNamespace(".besselIe", "circlss")
       mu <- object$fitted[, 1]
       kappa <- object$fitted[, 2]
       nu <- object$fitted[, 3]
@@ -166,7 +167,7 @@ vmftlss <- function(link = list("tanhalf", "log", "tanh")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * .besselIe(kappa0, 0)))
+                     log(2 * pi * besselIe(kappa0, 0)))
       c(dev, 2 * (lsat - lnull))
     })
     object$deviance <- .vmftlss.dev[1]

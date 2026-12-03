@@ -167,6 +167,7 @@ kjlss <- function(link = list("tanhalf", "logit", "identity", "identity")) {
     .kjlss.dev <- local({
       kt <- getFromNamespace(".kj_terms", "circlss")
       lsatf <- getFromNamespace(".kj_lsat", "circlss")
+      besselIe <- getFromNamespace(".besselIe", "circlss")
       mu <- object$fitted[, 1]
       gamma <- object$fitted[, 2]
       u1 <- object$fitted[, 3]
@@ -183,7 +184,7 @@ kjlss <- function(link = list("tanhalf", "logit", "identity", "identity")) {
           1 / (Rbar^3 - 4 * Rbar^2 + 3 * Rbar)
       kappa0 <- min(max(kappa0, 0.01), 500)
       lnull <- sum(kappa0 * (cos(y - mu0) - 1) -
-                     log(2 * pi * .besselIe(kappa0, 0)))
+                     log(2 * pi * besselIe(kappa0, 0)))
       c(dev, 2 * (sum(lsat) - lnull))
     })
     object$deviance <- .kjlss.dev[1]
